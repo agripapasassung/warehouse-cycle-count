@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="id">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#123c38">
+<title>Warehouse Cycle Count</title>
+<style>
+[hidden]{display:none!important}*{box-sizing:border-box}body{margin:0;background:#f1f5f3;color:#18332f;font:16px system-ui,-apple-system,Segoe UI,sans-serif}header{background:#123c38;color:white;padding:22px max(18px,calc((100% - 1050px)/2));}h1{font-size:25px;margin:3px 0}header small{color:#b9ddd1;letter-spacing:2px}main{max-width:1086px;margin:auto;padding:18px}h2{font-size:19px;margin:0 0 15px}.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin-bottom:16px}.stat,.panel{background:white;border:1px solid #d5e2dc;border-radius:14px;padding:16px}.stat strong{display:block;font-size:27px;margin-top:4px}.stat span,small,.muted{color:#526b63;font-size:13px}.layout{display:grid;grid-template-columns:minmax(280px, .85fr) minmax(0,1.5fr);gap:16px;align-items:start}label{display:block;font-size:14px;font-weight:600;margin:12px 0 5px}input,textarea,select,button{font:inherit}input,textarea,select{width:100%;border:1px solid #afc4ba;border-radius:9px;padding:11px;background:#fff;color:#18332f;min-width:0}input:focus,textarea:focus,select:focus{outline:2px solid #398774;outline-offset:1px}.pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}button,.file{border:0;border-radius:9px;padding:11px 15px;background:#176b57;color:white;font-weight:650;cursor:pointer;display:inline-block;font-size:14px}button:hover,.file:hover{filter:brightness(.94)}.secondary,.file{background:#e4eee8;color:#19473b}.actions{display:flex;gap:8px;flex-wrap:wrap;align-items:center}.full{width:100%;margin-top:14px}.variance{background:#eaf3ee;border-radius:8px;padding:10px;margin-top:12px;font-size:14px}.bad{color:#a24417;background:#fff1dc}.entry{border:1px solid #dce6e0;border-radius:10px;padding:12px;margin-top:10px;overflow-wrap:anywhere}.entryhead{display:flex;justify-content:space-between;align-items:start;gap:8px}.badge{border-radius:20px;padding:4px 9px;background:#e1f3e8;color:#176343;font-size:12px;font-weight:700;white-space:nowrap}.badge.bad{background:#fff1dc;color:#a24417}.entry p{margin:5px 0;font-size:14px}.mini{padding:6px 10px;font-size:12px}.danger{color:#a22c2c;background:#fbe7e7}.toolbar{margin:12px 0}.notice{font-size:13px;color:#526b63;margin:14px 0}.empty{text-align:center;padding:28px 8px;color:#526b63}.file input{display:none}#message{padding:9px 0;font-size:14px;color:#176343;min-height:20px}footer{font-size:12px;color:#526b63;margin:16px 0}@media(max-width:750px){.layout{grid-template-columns:1fr}main{padding:12px}.panel,.stat{padding:12px}.stat strong{font-size:23px}.stat span{font-size:11px}header{padding:17px 14px}} 
+</style>
+</head>
+<body>
+<header><small>WAREHOUSE · INVENTORY</small><h1>Cycle Count</h1><div style="font-size:14px;color:#cde4dc">Pencatatan stok fisik dan selisih</div></header>
+<main>
+<section class="stats"><div class="stat"><span>Total baris</span><strong id="total">0</strong></div><div class="stat"><span>Sesuai</span><strong id="match">0</strong></div><div class="stat"><span>Selisih</span><strong id="diff">0</strong></div></section>
+<div class="layout">
+<section class="panel">
+<h2 id="formTitle">Input hitungan</h2>
+<form id="form">
+<label for="session">ID cycle count</label><input id="session" required placeholder="CC-001">
+<div class="pair"><div><label for="date">Tanggal</label><input id="date" type="date" required></div><div><label for="counter">Nama petugas</label><input id="counter" required placeholder="Nama"></div></div>
+<label for="location">Lokasi / bin</label><input id="location" required placeholder="A-01-02" autocapitalize="characters">
+<label for="sku">SKU / barcode</label><input id="sku" required placeholder="Ketik atau scan barcode" autocomplete="off">
+<label for="desc">Nama barang</label><input id="desc" placeholder="Deskripsi barang">
+<div class="pair"><div><label for="system">Stok sistem</label><input id="system" type="number" step="any" min="0" required inputmode="decimal" placeholder="0"></div><div><label for="actual">Fisik</label><input id="actual" type="number" step="any" min="0" required inputmode="decimal" placeholder="0"></div></div>
+<div id="variance" class="variance">Selisih akan dihitung otomatis.</div>
+<label for="notes">Catatan</label><textarea id="notes" rows="2" placeholder="Opsional"></textarea>
+<button class="full" id="save" type="submit">Simpan hitungan</button><button class="full secondary" id="cancel" type="button" hidden>Batal edit</button>
+</form>
+<div id="message" role="status" aria-live="polite"></div>
+</section>
+<section class="panel">
+<h2>Riwayat &amp; ekspor</h2>
+<div class="actions"><button id="xlsx">Unduh Excel (.xlsx)</button><button class="secondary" id="csv">CSV</button></div>
+<div class="toolbar"><input id="search" placeholder="Cari SKU, lokasi, petugas, ID…"></div>
+<select id="filter" aria-label="Filter status"><option value="all">Semua status</option><option value="diff">Ada selisih</option><option value="match">Sesuai</option></select>
+<div id="list"></div>
+<p class="notice">Data disimpan di server bersama. Muat ulang halaman untuk melihat perubahan dari petugas lain. Unduh cadangan secara berkala.</p>
+<label class="file">Impor CSV cadangan<input id="import" type="file" accept=".csv,text/csv"></label>
+</section>
+</div>
+<footer>Warehouse Cycle Count · Selisih = stok fisik − stok sistem</footer>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const fields=['session','date','counter','location','sku','desc','system','actual','notes'];
+const headers=['ID Cycle Count','Tanggal','Petugas','Lokasi','SKU','Nama Barang','Stok Sistem','Stok Fisik','Catatan','Selisih','Status'];
+const key='warehouse-cycle-count-v1';
+let rows=[], editing=null, revision=0;
+
+const today=()=>{let d=new Date();return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-')};
+$('date').value=today();
+$('session').value='CC-'+today().replaceAll('-','');
+const delta=r=>Math.round((Number(r.actual)-Number(r.system))*1e8)/1e8;
+const signed=n=>n>0?'+'+n:String(n);
+async function load(){let res=await fetch('/api/counts');if(!res.ok)throw Error();let data=await res.json();rows=data.rows;revision=data.revision}
+async function persist(next){try{let res=await fetch('/api/counts',{method:'PUT',headers:{'Content-Type':'application/json'},body:JSON.stringify({rows:next,revision})});if(res.status===409){await load();render();$('message').textContent='Data berubah oleh petugas lain. Riwayat diperbarui. Periksa sebelum menyimpan lagi.';return false}if(!res.ok)throw Error();let data=await res.json();rows=data.rows;revision=data.revision;return true}catch(e){$('message').textContent='Gagal menyimpan ke server. Periksa koneksi dan coba lagi.';return false}}
+function preview(){let v=$('variance');if($('system').value===''||$('actual').value===''){v.textContent='Selisih akan dihitung otomatis.';v.className='variance';return}let n=delta({system:$('system').value,actual:$('actual').value});v.textContent='Selisih '+signed(n)+' · '+(n===0?'Sesuai':n>0?'Lebih':'Kurang');v.className='variance'+(n?' bad':'')}
+$('system').oninput=preview;$('actual').oninput=preview;
+function elem(tag,txt,cls){let e=document.createElement(tag);if(txt!==undefined)e.textContent=txt;if(cls)e.className=cls;return e}
+function resetForm(){editing=null;$('formTitle').textContent='Input hitungan';$('save').textContent='Simpan hitungan';$('cancel').hidden=true;for(let f of ['sku','desc','system','actual','notes'])$(f).value='';preview()}
+function render(){
+let m=rows.filter(r=>delta(r)===0).length;$('total').textContent=rows.length;$('match').textContent=m;$('diff').textContent=rows.length-m;
+let q=$('search').value.toLowerCase().trim(),f=$('filter').value, list=$('list');list.replaceChildren();
+let shown=rows.filter(r=>fields.map(k=>r[k]).join(' ').toLowerCase().includes(q)&&(f==='all'||(f==='match'?delta(r)===0:delta(r)!==0))).slice().reverse();
+if(!shown.length)list.append(elem('div','Belum ada data yang ditampilkan.','empty'));
+for(let r of shown){let box=elem('article',undefined,'entry'),head=elem('div',undefined,'entryhead'),n=delta(r);head.append(elem('strong',r.sku+' · '+r.location),elem('span',n?'Selisih '+signed(n):'Sesuai','badge'+(n?' bad':'')));box.append(head,elem('p',r.desc||'—'),elem('p','Sistem '+r.system+' / Fisik '+r.actual),elem('small',r.date+' · '+r.counter+' · '+r.session));if(r.notes)box.append(elem('p',r.notes));let act=elem('div',undefined,'actions');act.style.marginTop='8px';
+let edit=elem('button','Edit','mini secondary');edit.onclick=()=>{editing=r.id;fields.forEach(k=>$(k).value=r[k]);$('formTitle').textContent='Edit hitungan';$('save').textContent='Simpan perubahan';$('cancel').hidden=false;preview();$('formTitle').scrollIntoView({behavior:'smooth'});$('sku').focus()};
+let del=elem('button','Hapus','mini danger');del.onclick=async()=>{if(confirm('Hapus baris ini?')&&await persist(rows.filter(x=>x.id!==r.id))){if(editing===r.id)resetForm();render();$('message').textContent='Baris dihapus.'}};act.append(edit,del);box.append(act);list.append(box)}
+}
+$('form').onsubmit=async e=>{e.preventDefault();let r={id:editing||Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)};fields.forEach(k=>r[k]=$(k).value.trim());if(!r.session||!r.counter||!r.location||!r.sku){$('message').textContent='Lengkapi semua kolom wajib.';return}if(!editing&&rows.some(x=>x.session===r.session&&x.location===r.location&&x.sku===r.sku)&&!confirm('SKU dan lokasi ini sudah tercatat pada ID yang sama. Simpan lagi?'))return;
+let next=editing?rows.map(x=>x.id===editing?r:x):[...rows,r];if(await persist(next)){resetForm();render();$('message').textContent='Hitungan tersimpan.';$('sku').focus()}};
+$('cancel').onclick=resetForm;$('search').oninput=render;$('filter').onchange=render;
+function table(){return [headers,...rows.map(r=>[...fields.map(k=>r[k]),delta(r),delta(r)===0?'Sesuai':'Selisih'])]}
+function download(blob,name){let a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),3000)}
+function csvCell(v){let s=String(v??'');if(/^[=+@\t\r-]/.test(s)&&!/^[-+]?[0-9]+(\.[0-9]+)?$/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"'}
+$('csv').onclick=()=>download(new Blob(['\ufeff'+table().map(r=>r.map(csvCell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}),'cycle-count-'+today()+'.csv');
+const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&apos;'}[c])).replace(/[\x00-\x08\x0b\x0c\x0e-\x1f]/g,'');
+function col(n){let s='';for(n++;n;n=Math.floor((n-1)/26))s=String.fromCharCode(65+(n-1)%26)+s;return s}
+// ZIP container with uncompressed entries, for a portable Excel workbook.
+function zip(files){
+let enc=new TextEncoder(),parts=[],central=[],offset=0,co=0;
+const crc=b=>{let c=0xffffffff;for(let x of b){c^=x;for(let i=0;i<8;i++)c=(c>>>1)^((c&1)?0xedb88320:0)}return (c^0xffffffff)>>>0};
+const buf=n=>new Uint8Array(n),u16=(v,o,n)=>new DataView(v.buffer).setUint16(o,n,true),u32=(v,o,n)=>new DataView(v.buffer).setUint32(o,n,true);
+for(let [name,content] of Object.entries(files)){let n=enc.encode(name),b=enc.encode(content),c=crc(b),h=buf(30),d=buf(46);u32(h,0,0x04034b50);u16(h,4,20);u32(h,14,c);u32(h,18,b.length);u32(h,22,b.length);u16(h,26,n.length);
+u32(d,0,0x02014b50);u16(d,4,20);u16(d,6,20);u32(d,16,c);u32(d,20,b.length);u32(d,24,b.length);u16(d,28,n.length);u32(d,42,offset);parts.push(h,n,b);central.push(d,n);offset+=30+n.length+b.length;co+=46+n.length}
+let end=buf(22),count=Object.keys(files).length;u32(end,0,0x06054b50);u16(end,8,count);u16(end,10,count);u32(end,12,co);u32(end,16,offset);return new Blob([...parts,...central,end],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'})
+}
+$('xlsx').onclick=()=>{
+let data=table(),sheet=data.map((r,i)=>'<row r="'+(i+1)+'">'+r.map((v,j)=>{let ref=col(j)+(i+1);return typeof v==='number'?'<c r="'+ref+'"><v>'+v+'</v></c>':'<c r="'+ref+'" t="inlineStr"><is><t xml:space="preserve">'+esc(v)+'</t></is></c>'}).join('')+'</row>').join('');
+let ns='http://schemas.openxmlformats.org/spreadsheetml/2006/main', rel='http://schemas.openxmlformats.org/officeDocument/2006/relationships',pkg='http://schemas.openxmlformats.org/package/2006/relationships';
+let files={
+'[Content_Types].xml':'<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/></Types>',
+'_rels/.rels':'<Relationships xmlns="'+pkg+'"><Relationship Id="rId1" Type="'+rel+'/officeDocument" Target="xl/workbook.xml"/></Relationships>',
+'xl/workbook.xml':'<workbook xmlns="'+ns+'" xmlns:r="'+rel+'"><sheets><sheet name="Cycle Count" sheetId="1" r:id="rId1"/></sheets></workbook>',
+'xl/_rels/workbook.xml.rels':'<Relationships xmlns="'+pkg+'"><Relationship Id="rId1" Type="'+rel+'/worksheet" Target="worksheets/sheet1.xml"/></Relationships>',
+'xl/worksheets/sheet1.xml':'<worksheet xmlns="'+ns+'"><sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews><cols><col min="1" max="11" width="19" customWidth="1"/></cols><sheetData>'+sheet+'</sheetData><autoFilter ref="A1:K'+data.length+'"/></worksheet>'};
+download(zip(files),'cycle-count-'+today()+'.xlsx')};
+function parseCSV(s){let out=[],row=[],cell='',quoted=false;for(let i=0;i<s.length;i++){let c=s[i];if(c==='"'){if(quoted&&s[i+1]==='"'){cell+='"';i++}else quoted=!quoted}else if(c===','&&!quoted){row.push(cell);cell=''}else if((c==='\n'||c==='\r')&&!quoted){if(c==='\r'&&s[i+1]==='\n')i++;row.push(cell);out.push(row);row=[];cell=''}else cell+=c}if(quoted)throw Error();if(cell||row.length){row.push(cell);out.push(row)}return out}
+$('import').onchange=async e=>{let file=e.target.files[0];if(!file)return;try{let data=parseCSV((await file.text()).replace(/^\ufeff/,''));if(!data.length||headers.slice(0,9).some((h,i)=>data[0][i]!==h))throw Error();let imported=data.slice(1).filter(a=>a.some(Boolean)).map((a,i)=>{if(!a[0]||!a[1]||!a[2]||!a[3]||!a[4]||a[6]===''||a[7]===''||!Number.isFinite(+a[6])||!Number.isFinite(+a[7])||+a[6]<0||+a[7]<0)throw Error();let r={id:Date.now().toString(36)+'-import-'+i};fields.forEach((k,j)=>r[k]=a[j]||'');return r});if(imported.length&&confirm('Tambahkan '+imported.length+' baris dari CSV? Data yang sama bisa menjadi duplikat.')&&await persist([...rows,...imported])){render();$('message').textContent='Impor berhasil.'}}catch(err){$('message').textContent='CSV tidak sesuai. Gunakan CSV yang diekspor dari aplikasi ini.'}finally{e.target.value=''}};
+load().then(render).catch(()=>{$('message').textContent='Server tidak dapat dihubungi. Muat ulang halaman.'});
+</script>
+</body></html>
+
+
+

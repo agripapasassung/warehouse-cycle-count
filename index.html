@@ -56,6 +56,9 @@ button.btnDelSm{background:#fee2e2;color:#991b1b;border:1.5px solid #dc2626;padd
 button.btnDelSm:hover:not(:disabled){background:#fee2e2}
 #deleteLocation{display:block;width:100%;margin-top:10px;background:#fef2f2;color:#991b1b;border:1.5px solid #dc2626;padding:12px 16px;font-size:15px;font-weight:700;border-radius:10px}
 #deleteLocation:hover:not(:disabled){background:#fee2e2}
+#emptyLocation{display:block;width:100%;margin-top:10px;background:#fefce8;color:#854d0e;border:1.5px solid #ca8a04;padding:12px 16px;font-size:15px;font-weight:700;border-radius:10px}
+#emptyLocation:hover:not(:disabled){background:#fef9c3}
+.emptyBadge{display:inline-block;background:#fef9c3;color:#854d0e;border:1px solid #eab308;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:700;margin-left:6px}
 .resGroup{border:1px solid #d1e1d8;border-radius:10px;padding:10px 12px;margin-top:10px;background:#f8fbf9}
 .resHead{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:4px;flex-wrap:wrap}
 @keyframes fadeSlide{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:translateY(0)}}
@@ -118,6 +121,8 @@ input[data-field="sku"],input[data-field="desc"],input[data-field="serial"]{text
   cursor:pointer;box-shadow:0 6px 20px rgba(0,0,0,.22);
 }
 #fullOverlay.err #fullOverlayBtn,#fullOverlay.del #fullOverlayBtn{color:#7f1d1d}
+#fullOverlayBtns{display:flex;gap:12px;flex-wrap:wrap;justify-content:center;width:100%;max-width:420px}
+#fullOverlayCancel{min-width:130px;padding:14px 22px;font-size:17px;font-weight:700;border-radius:12px;border:2px solid #fff;background:transparent;color:#fff;cursor:pointer}
 @keyframes ovSpin{to{transform:rotate(360deg)}}
 @keyframes ovFade{from{opacity:0}to{opacity:1}}
 
@@ -210,6 +215,7 @@ h2, summary{
     <div class="tools"><button id="scanSku" class="secondary" hidden>📷 Scan SKU opsional</button></div>
     <div id="skuList"></div>
     <div class="tools"><button id="addLine" class="secondary">+ TAMBAH SKU</button><button id="removeLine" class="secondary">- HAPUS SKU</button></div>
+    <button id="emptyLocation" type="button">TANDAI PALET KOSONG (0 STOK)</button>
     <button id="saveLocation">SIMPAN DAN LANJUT PALET BERIKUTNYA</button>
     <button id="deleteLocation" type="button" hidden>HAPUS PALET INI DARI HASIL TERSIMPAN</button>
   </div>
@@ -265,7 +271,7 @@ h2, summary{
   <div id="fullOverlayIcon" class="spin"></div>
   <div id="fullOverlayTitle">Memproses…</div>
   <div id="fullOverlaySub">Mohon tunggu sebentar…</div>
-  <button id="fullOverlayBtn" type="button" hidden>OK</button>
+  <div id="fullOverlayBtns"><button id="fullOverlayBtn" type="button" hidden>OK</button><button id="fullOverlayCancel" type="button" hidden>Batal</button></div>
 </div>
 
 <script>
@@ -336,8 +342,9 @@ function showSaveBanner(msg,variant='ok'){
 }
 var overlayTimer=null;
 function showOverlay(mode,title,sub,autoCloseMs){
-  let ov=$('fullOverlay'),ic=$('fullOverlayIcon'),ti=$('fullOverlayTitle'),su=$('fullOverlaySub'),bt=$('fullOverlayBtn');
+  let ov=$('fullOverlay'),ic=$('fullOverlayIcon'),ti=$('fullOverlayTitle'),su=$('fullOverlaySub'),bt=$('fullOverlayBtn'),cb=$('fullOverlayCancel');
   if(!ov)return;
+  if(cb){cb.hidden=true;cb.onclick=hideOverlay}
   bt.onclick=hideOverlay;
   ov.onclick=function(e){if(e.target===this&&!bt.hidden)hideOverlay()};
   clearTimeout(overlayTimer);
@@ -357,6 +364,20 @@ function showOverlay(mode,title,sub,autoCloseMs){
   if(autoCloseMs>0){
     overlayTimer=setTimeout(hideOverlay,autoCloseMs);
   }
+}
+function showConfirmOverlay(title,sub,confirmLabel,onConfirm){
+  let ov=$('fullOverlay'),ic=$('fullOverlayIcon'),ti=$('fullOverlayTitle'),su=$('fullOverlaySub'),bt=$('fullOverlayBtn'),cb=$('fullOverlayCancel');
+  if(!ov)return;
+  clearTimeout(overlayTimer);
+  ov.className='del';
+  ic.className='';ic.textContent='!';
+  ti.textContent=title||'Konfirmasi';
+  su.textContent=sub||'';
+  bt.hidden=false;bt.textContent=confirmLabel||'Ya, Hapus';
+  bt.onclick=function(){hideOverlay();if(onConfirm)onConfirm()};
+  if(cb){cb.hidden=false;cb.textContent='Batal';cb.onclick=hideOverlay}
+  ov.onclick=function(e){if(e.target===this)hideOverlay()};
+  ov.hidden=false;
 }
 function hideOverlay(){
   clearTimeout(overlayTimer);
@@ -618,33 +639,81 @@ $('saveLocation').onclick=()=>{
 };
 
 function deleteSavedLocation(loc,btnEl){
-  if(!ready())return;
+  if(!ready()){showOverlay('err','Sesi Belum Dimuat','Muat ID cycle count terlebih dahulu sebelum menghapus palet.',0);return}
   loc=String(loc||'').trim();
   if(!loc)return;
-  if(!confirm('Hapus seluruh data tersimpan untuk palet '+loc+' di sesi '+loadedSession+'? Tindakan ini tidak bisa dibatalkan.'))return;
-  if(btnEl)btnEl.disabled=true;
-  status('Menghapus palet '+loc+'…');
-  showOverlay('loading','Menghapus Palet '+loc+'…','Menghapus data tersimpan dari Google Sheets',0);
-  call('deleteLocation',[{session:loadedSession,location:loc}],v=>{
-    workspace=v;
-    if(btnEl)btnEl.disabled=false;
-    if(norm(selected)===norm(loc)){
-      dirty=false;
-      selected='';
-      $('location').value='';
-      $('locationPanel').hidden=true;
-      if($('deleteLocation'))$('deleteLocation').hidden=true;
+  showConfirmOverlay(
+    'Hapus Palet '+loc+'?',
+    'Seluruh data tersimpan untuk palet '+loc+' di sesi '+loadedSession+' akan dihapus. Tindakan ini tidak bisa dibatalkan.',
+    'Ya, Hapus',
+    function(){
+      if(btnEl)btnEl.disabled=true;
+      status('Menghapus palet '+loc+'…');
+      showOverlay('loading','Menghapus Palet '+loc+'…','Menghapus data tersimpan dari Google Sheets',0);
+      call('deleteLocation',[{session:loadedSession,location:loc}],v=>{
+        workspace=v;
+        if(btnEl)btnEl.disabled=false;
+        if(norm(selected)===norm(loc)){
+          dirty=false;
+          selected='';
+          $('location').value='';
+          $('locationPanel').hidden=true;
+          if($('deleteLocation'))$('deleteLocation').hidden=true;
+        }
+        summary();
+        results();
+        status('');
+        showSaveBanner('✕ Palet '+loc+' berhasil dihapus dari hasil tersimpan','danger');
+        showOverlay('del','Palet '+loc+' Berhasil Dihapus','Data tersimpan sudah dibersihkan',1500);
+      },e=>{
+        if(btnEl)btnEl.disabled=false;
+        status('Gagal menghapus palet '+loc+': '+err(e));
+        showOverlay('err','Gagal Menghapus Palet '+loc,err(e),0);
+      });
     }
-    summary();
-    results();
-    status('');
-    showSaveBanner('✕ Palet '+loc+' berhasil dihapus dari hasil tersimpan','danger');
-    showOverlay('del','Palet '+loc+' Berhasil Dihapus','Data tersimpan sudah dibersihkan',1500);
-  },e=>{
-    if(btnEl)btnEl.disabled=false;
-    status('Gagal menghapus palet '+loc+': '+err(e));
-    showOverlay('err','Gagal Menghapus Palet '+loc,err(e),0);
-  });
+  );
+}
+if($('emptyLocation')){
+  $('emptyLocation').onclick=function(){
+    if(!ready()||!selected)return;
+    let counter=$('counter').value.trim(),date=$('date').value;
+    if(!counter||!date){let msg='Isi nama petugas dan tanggal terlebih dahulu.';status(msg);showOverlay('err','Data Belum Lengkap',msg,0);return}
+    let loc=selected;
+    showConfirmOverlay(
+      'Tandai Palet '+loc+' Kosong?',
+      'Palet '+loc+' akan disimpan sebagai PALET KOSONG (0 stok) sehingga progres tetap terhitung selesai.',
+      'Ya, Tandai Kosong',
+      function(){
+        let btn=$('emptyLocation');
+        btn.disabled=true;
+        if($('saveLocation'))$('saveLocation').disabled=true;
+        status('Menyimpan status palet kosong…');
+        showOverlay('loading','Menyimpan Palet '+loc+'…','Menandai sebagai palet kosong (0 stok)',0);
+        let entries=[{sku:'KOSONG',desc:'PALET KOSONG',serial:'-',pcs:'0',cartons:'0',expiry:date}];
+        call('saveLocation',[{session:loadedSession,date,counter,location:loc,entries}],v=>{
+          workspace=v;
+          dirty=false;
+          btn.disabled=false;
+          if($('saveLocation'))$('saveLocation').disabled=false;
+          summary();
+          results();
+          $('locationPanel').hidden=true;
+          if($('deleteLocation'))$('deleteLocation').hidden=true;
+          selected='';
+          $('location').value='';
+          status('');
+          showSaveBanner('✓ Palet '+loc+' ditandai KOSONG — Lanjut scan palet berikutnya');
+          showOverlay('ok','Palet '+loc+' Ditandai Kosong','Progres diperbarui. Lanjut scan palet berikutnya.',1400);
+          $('scanLocation').focus({preventScroll:true});
+        },e=>{
+          btn.disabled=false;
+          if($('saveLocation'))$('saveLocation').disabled=false;
+          status('Gagal menyimpan: '+err(e));
+          showOverlay('err','Gagal Menandai Palet '+loc,err(e),0);
+        });
+      }
+    );
+  };
 }
 if($('deleteLocation')){
   $('deleteLocation').onclick=function(){if(selected)deleteSavedLocation(selected,this)};
@@ -701,7 +770,12 @@ function results(){
     card.append(head);
     for(let r of grp.rows){
       let row=el('div',undefined,'item');
-      row.append(el('strong',r.sku+(r.desc?' — '+r.desc:'')),el('p','Serial '+(r.serial||'—')+' · '+(r.pcs??r.actual??0)+' pcs + '+(r.cartons||0)+' karton · Kedaluwarsa '+(r.expiry||'—'),'muted'));
+      if(norm(r.sku)==='KOSONG'){
+        let b=el('span','PALET KOSONG','emptyBadge');
+        row.append(b,el('p','Sudah dicek · 0 stok (tidak ada barang)','muted'));
+      }else{
+        row.append(el('strong',r.sku+(r.desc?' — '+r.desc:'')),el('p','Serial '+(r.serial||'—')+' · '+(r.pcs??r.actual??0)+' pcs + '+(r.cartons||0)+' karton · Kedaluwarsa '+(r.expiry||'—'),'muted'));
+      }
       card.append(row);
     }
     list.append(card);

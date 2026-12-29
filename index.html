@@ -10,7 +10,7 @@ body{margin:0;background:#eff5f2;color:#193c33;font:16px system-ui,sans-serif}
 header{background:#164b3d;color:white;padding:18px;display:flex;justify-content:space-between;align-items:center;gap:8px}
 h1{margin:3px 0;font-size:25px}
 main{max-width:850px;margin:auto;padding:12px}
-section,details{background:white;border:1px solid #d1e1d8;border-radius:13px;padding:15px;margin-bottom:13px}
+section,details{background:white;border:3px solid #176b53;border-radius:13px;padding:15px;margin-bottom:13px}
 h2{font-size:19px;margin:0 0 10px}
 label{display:block;font-size:14px;font-weight:600;margin:10px 0 5px}
 input,textarea,button{font:inherit}
@@ -67,7 +67,7 @@ input[data-field="sku"],input[data-field="desc"],input[data-field="serial"]{text
 .quantityPair{display:grid;grid-template-columns:minmax(0,1fr);gap:0;align-items:stretch}
 .quantityPair input{min-width:0}
 .quantitySlash{font-size:18px;font-weight:700;text-align:left;line-height:1;padding:5px 0 0;color:#176b53}
-.activeLine{border-left:3px solid #176b53;padding-left:9px}
+.activeLine{border:3px solid #176b53!important;border-radius:12px;padding:12px;margin:8px 0}
 #liveModal{position:fixed;inset:0;z-index:9999;background:#000e;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:12px}
 #liveModal[hidden]{display:none}
 #liveWrap{position:relative;width:100%;max-width:480px;border-radius:14px;overflow:hidden;background:#000;border:2px solid #2e9a78}
@@ -213,16 +213,6 @@ h2, summary{
   </div>
 </section>
 
-<details>
-  <summary>Impor daftar SKU (opsional)</summary>
-  <p class="muted">Opsional. Petugas juga bisa mengisi SKU langsung setelah scan palet. Maksimal 8 SKU per palet.</p>
-  <div class="tools"><button id="template" class="secondary">Unduh template CSV</button></div>
-  <label>Tempel dari Excel</label><textarea id="planText" rows="5" placeholder="Lokasi, SKU, NAMA PRODUK, Stok Pcs, Stok Karton, Kedaluwarsa"></textarea>
-  <label>Atau pilih CSV</label><input id="planFile" type="file" accept=".csv,text/csv">
-  <div class="tools"><button id="previewPlan" class="secondary">Periksa daftar</button><button id="savePlan" disabled>Simpan daftar bersama</button></div>
-  <p id="planStatus" class="muted" role="status"></p>
-</details>
-
 <section>
   <h2>Hasil cycle count</h2>
   <p id="resultInfo" class="muted"></p>
@@ -235,6 +225,16 @@ h2, summary{
   </details>
   <div id="results"></div>
 </section>
+
+<details>
+  <summary>Impor daftar SKU (opsional)</summary>
+  <p class="muted">Opsional. Petugas juga bisa mengisi SKU langsung setelah scan palet. Maksimal 8 SKU per palet.</p>
+  <div class="tools"><button id="template" class="secondary">Unduh template CSV</button></div>
+  <label>Tempel dari Excel</label><textarea id="planText" rows="5" placeholder="Lokasi, SKU, NAMA PRODUK, Stok Pcs, Stok Karton, Kedaluwarsa"></textarea>
+  <label>Atau pilih CSV</label><input id="planFile" type="file" accept=".csv,text/csv">
+  <div class="tools"><button id="previewPlan" class="secondary">Periksa daftar</button><button id="savePlan" disabled>Simpan daftar bersama</button></div>
+  <p id="planStatus" class="muted" role="status"></p>
+</details>
 
 <details id="apiBox" style="margin-top:8px">
   <summary>Koneksi Server API (Otomatis)</summary>
@@ -303,7 +303,7 @@ function attachPicker(input,entries,getValue,getLabel){
     for(const item of found){
       let b=document.createElement('button');b.type='button';b.textContent=getLabel(item);
       b.style.cssText='display:block;width:100%;text-align:left;background:white;color:#193c33;border:0;border-bottom:1px solid #e3ece6;padding:12px;font-size:16px';
-      b.onclick=()=>{input.value=getValue(item);input.dispatchEvent(new Event('input',{bubbles:true}));menu.hidden=true};
+      b.onclick=()=>{input.value=getValue(item);menu.hidden=true;input.dispatchEvent(new Event('input',{bubbles:true}));input.dispatchEvent(new Event('change',{bubbles:true}))};
       menu.append(b);
     }
     menu.hidden=!found.length;
@@ -506,7 +506,15 @@ $('addLine').onclick=()=>{
 $('load').onclick=()=>loadWorkspace();
 $('find').onclick=()=>showLocation($('location').value);
 $('location').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();showLocation(e.target.value)}});
-$('location').addEventListener('change',e=>{let loc=e.target.value.trim();if([...$('locationCatalog').options].some(o=>norm(o.value)===norm(loc)))showLocation(loc)});
+function autoShowLocation(val){
+  let loc=String(val??'').trim();
+  if(!loc||norm(loc)===norm(selected))return;
+  if([...$('locationCatalog').options].some(o=>norm(o.value)===norm(loc))){
+    showLocation(loc);
+  }
+}
+$('location').addEventListener('input',e=>autoShowLocation(e.target.value));
+$('location').addEventListener('change',e=>autoShowLocation(e.target.value));
 
 $('saveLocation').onclick=()=>{
   if(!ready()||!selected)return;

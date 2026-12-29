@@ -77,6 +77,45 @@ input[data-field="sku"],input[data-field="desc"],input[data-field="serial"]{text
 .connPill{font-size:12px;font-weight:700;padding:5px 10px;border-radius:999px;white-space:nowrap;border:1px solid rgba(255,255,255,.25);background:#255f4f;color:#e8fff5}
 .connPill.ok{background:#1f7a59;color:#eafff5}
 .connPill.err{background:#8b2626;color:#ffecec}
+
+/* Overlay full-screen proses loading / berhasil / hapus / gagal */
+#fullOverlay{
+  position:fixed;inset:0;z-index:20000;
+  display:flex;flex-direction:column;align-items:center;justify-content:center;
+  padding:28px;text-align:center;color:#fff;
+  background:rgba(22,75,61,.96);
+  backdrop-filter:blur(4px);
+  -webkit-backdrop-filter:blur(4px);
+  animation:ovFade .18s ease;
+}
+#fullOverlay[hidden]{display:none!important}
+#fullOverlay.ok{background:rgba(21,128,61,.97)}
+#fullOverlay.del{background:rgba(153,27,27,.97)}
+#fullOverlay.err{background:rgba(127,29,29,.97)}
+#fullOverlayIcon{
+  width:88px;height:88px;border-radius:50%;
+  display:flex;align-items:center;justify-content:center;
+  font-size:48px;font-weight:800;margin-bottom:20px;
+  border:4px solid rgba(255,255,255,.35);
+  background:rgba(255,255,255,.14);
+}
+#fullOverlayIcon.spin{
+  border:7px solid rgba(255,255,255,.25);
+  border-top-color:#fff;
+  background:transparent;
+  font-size:0;
+  animation:ovSpin .8s linear infinite;
+}
+#fullOverlayTitle{font-size:26px;font-weight:800;line-height:1.25;margin:0 0 10px;max-width:460px}
+#fullOverlaySub{font-size:16px;line-height:1.45;opacity:.92;margin:0 0 26px;max-width:460px;white-space:pre-wrap}
+#fullOverlayBtn{
+  min-width:180px;padding:14px 28px;font-size:17px;font-weight:700;
+  border-radius:12px;border:2px solid #fff;background:#fff;color:#14532d;
+  cursor:pointer;box-shadow:0 6px 20px rgba(0,0,0,.22);
+}
+#fullOverlay.err #fullOverlayBtn,#fullOverlay.del #fullOverlayBtn{color:#7f1d1d}
+@keyframes ovSpin{to{transform:rotate(360deg)}}
+@keyframes ovFade{from{opacity:0}to{opacity:1}}
 </style>
 </head>
 <body>
@@ -219,6 +258,36 @@ function showSaveBanner(msg,variant='ok'){
   saveBannerTimer=setTimeout(()=>b.classList.remove('show'),8000);
   b.scrollIntoView({behavior:'smooth',block:'center'});
 }
+var overlayTimer=null;
+function showOverlay(mode,title,sub,autoCloseMs){
+  let ov=$('fullOverlay'),ic=$('fullOverlayIcon'),ti=$('fullOverlayTitle'),su=$('fullOverlaySub'),bt=$('fullOverlayBtn');
+  if(!ov)return;
+  clearTimeout(overlayTimer);
+  ov.className=mode==='ok'?'ok':mode==='del'?'del':mode==='err'?'err':'';
+  if(mode==='loading'){
+    ic.className='spin';ic.textContent='';bt.hidden=true;
+  }else if(mode==='ok'){
+    ic.className='';ic.textContent='✓';bt.hidden=false;bt.textContent='Lanjut';
+  }else if(mode==='del'){
+    ic.className='';ic.textContent='✕';bt.hidden=false;bt.textContent='OK';
+  }else{
+    ic.className='';ic.textContent='!';bt.hidden=false;bt.textContent='Tutup';
+  }
+  ti.textContent=title||'';
+  su.textContent=sub||'';
+  ov.hidden=false;
+  if(autoCloseMs>0){
+    overlayTimer=setTimeout(hideOverlay,autoCloseMs);
+  }
+}
+function hideOverlay(){
+  clearTimeout(overlayTimer);
+  let ov=$('fullOverlay');
+  if(ov)ov.hidden=true;
+}
+if($('fullOverlayBtn'))$('fullOverlayBtn').onclick=hideOverlay;
+if($('fullOverlay'))$('fullOverlay').onclick=function(e){if(e.target===this&&!$('fullOverlayBtn').hidden)hideOverlay()};
+
 function status(t){$('status').textContent=t;if(/barcode|Serial|SKU/i.test(t))toast(t)}
 function planStatus(t){$('planStatus').textContent=t}
 function err(e){return e&&e.message?e.message:String(e)}
@@ -251,6 +320,7 @@ function loadWorkspace(keep=false){
   if(!session){status('Isi ID cycle count.');return}
   if(!keep&&!mayLeave())return;
   $('load').disabled=true;status('Memuat daftar…');
+  if(!keep)showOverlay('loading','Memuat Cycle Count…','Mengambil data sesi '+session+' dari Google Sheets',0);
   call('getWorkspace',[session],v=>{
     workspace=v;loadedSession=session;
     let locationOptions=[...new Set([...PALLET_LOCATIONS,...workspace.plans,...workspace.counts].flatMap(r=>typeof r==='string'?[r]:[r.location]).map(x=>String(x??'').trim()).filter(Boolean))];
@@ -258,7 +328,8 @@ function loadWorkspace(keep=false){
     for(let loc of locationOptions){let o=document.createElement('option');o.value=loc;locList.append(o)}
     $('load').disabled=false;dirty=false;selected='';draft={};$('locationPanel').hidden=true;
     summary();results();status('Cycle count dimuat. Scan atau ketik lokasi.');
-  },e=>{$('load').disabled=false;status('Gagal memuat: '+err(e))});
+    if(!keep)showOverlay('ok','Cycle Count Dimuat',session+' · '+workspace.counts.length+' baris tersimpan',1200);
+  },e=>{$('load').disabled=false;status('Gagal memuat: '+err(e));if(!keep)showOverlay('err','Gagal Memuat',err(e),0)});
 }
 
 function summary(){
@@ -365,6 +436,7 @@ $('saveLocation').onclick=()=>{
   let loc=selected;
   $('saveLocation').disabled=true;
   status('Menyimpan…');
+  showOverlay('loading','Menyimpan Palet '+loc+'…','Mohon tunggu sebentar, jangan tutup halaman',0);
   call('saveLocation',[{session:loadedSession,date,counter,location:loc,entries}],v=>{
     workspace=v;
     dirty=false;
@@ -377,10 +449,12 @@ $('saveLocation').onclick=()=>{
     $('location').value='';
     status('');
     showSaveBanner('✓ Palet '+loc+' berhasil disimpan — Lanjut scan palet berikutnya');
+    showOverlay('ok','Palet '+loc+' Berhasil Disimpan!','Lanjut scan palet berikutnya',1400);
     $('scanLocation').focus({preventScroll:true});
   },e=>{
     $('saveLocation').disabled=false;
     status('Gagal menyimpan: '+err(e));
+    showOverlay('err','Gagal Menyimpan Palet '+loc,err(e),0);
   });
 };
 
@@ -391,6 +465,7 @@ function deleteSavedLocation(loc,btnEl){
   if(!confirm('Hapus seluruh data tersimpan untuk palet '+loc+' di sesi '+loadedSession+'? Tindakan ini tidak bisa dibatalkan.'))return;
   if(btnEl)btnEl.disabled=true;
   status('Menghapus palet '+loc+'…');
+  showOverlay('loading','Menghapus Palet '+loc+'…','Menghapus data tersimpan dari Google Sheets',0);
   call('deleteLocation',[{session:loadedSession,location:loc}],v=>{
     workspace=v;
     if(btnEl)btnEl.disabled=false;
@@ -405,9 +480,11 @@ function deleteSavedLocation(loc,btnEl){
     results();
     status('');
     showSaveBanner('✕ Palet '+loc+' berhasil dihapus dari hasil tersimpan','danger');
+    showOverlay('del','Palet '+loc+' Berhasil Dihapus','Data tersimpan sudah dibersihkan',1500);
   },e=>{
     if(btnEl)btnEl.disabled=false;
     status('Gagal menghapus palet '+loc+': '+err(e));
+    showOverlay('err','Gagal Menghapus Palet '+loc,err(e),0);
   });
 }
 if($('deleteLocation')){
@@ -476,7 +553,7 @@ function csvCell(v){let s=String(v??'');if(typeof v!=='number'&&/^[=+@-]/.test(s
 function download(name,rows){let blob=new Blob(['\ufeff'+rows.map(r=>r.map(csvCell).join(',')).join('\r\n')],{type:'text/csv;charset=utf-8'}),a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(a.href),3000)}
 var xlsxTask=null;
 function loadXLSX(){if(window.XLSX)return Promise.resolve(window.XLSX);if(!xlsxTask)xlsxTask=new Promise((ok,no)=>{let s=document.createElement('script');s.src='https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js';s.onload=()=>ok(window.XLSX);s.onerror=()=>no(Error('Gagal memuat pembuat Excel'));document.head.append(s)}).catch(e=>{xlsxTask=null;throw e});return xlsxTask}
-$('export').onclick=async()=>{if(!ready())return;try{let X=await loadXLSX(),rows=[['ID Cycle Count','Tanggal','Petugas','Palet','Kode SKU','Nama Produk','Serial','Pcs','Karton','Kedaluwarsa','Stok Sistem Karton'],...workspace.counts.map(r=>[r.session,r.date,r.counter,r.location,String(r.sku),r.desc,String(r.serial||''),Number(r.pcs??r.actual??0),Number(r.cartons||0),r.expiry||'',(v=>v===''||v==null?'':Number(v))(workspace.plans.find(p=>norm(p.location)===norm(r.location)&&norm(p.sku)===norm(r.sku))?.system)])],ws=X.utils.aoa_to_sheet(rows),wb=X.utils.book_new();ws['!cols']=[16,12,16,10,14,48,22,8,8,14,16].map(wch=>({wch}));ws['!autofilter']={ref:ws['!ref']};X.utils.book_append_sheet(wb,ws,'Cycle Count');let cs=X.utils.aoa_to_sheet([['Palet','Kode SKU','Nama Produk','Stok Sistem Karton','Fisik Karton','Fisik Pcs','Selisih Karton','Status','Stok Sistem Pcs','Kedaluwarsa'],...compareRows()]);cs['!cols']=[10,14,48,18,14,10,14,18,16,14].map(wch=>({wch}));cs['!autofilter']={ref:cs['!ref']};X.utils.book_append_sheet(wb,cs,'Perbandingan');X.writeFile(wb,'cycle-count-'+loadedSession.replace(/[^a-z0-9_-]+/gi,'-')+'.xlsx')}catch(e){status('Gagal membuat Excel: '+err(e))}};
+$('export').onclick=async()=>{if(!ready())return;try{let X=await loadXLSX(),rows=[['ID Cycle Count','Tanggal','Petugas','Palet','Kode SKU','Nama Produk','Serial','Pcs','Karton','Kedaluwarsa','Stok Sistem Karton'],...workspace.counts.map(r=>[r.session,r.date,r.counter,r.location,String(r.sku),r.desc,String(r.serial||''),Number(r.pcs??r.actual??0),Number(r.cartons||0),r.expiry||'',(v=>v===''||v==null?'':Number(v))(workspace.plans.find(p=>norm(p.location)===norm(r.location)&&norm(p.sku)===norm(r.sku))?.system)])],ws=X.utils.aoa_to_sheet(rows),wb=X.utils.book_new();ws['!cols']=[16,12,16,10,14,48,22,8,8,14,16].map(wch=>({wch}));ws['!autofilter']={ref:ws['!ref']};X.utils.book_append_sheet(wb,ws,'Cycle Count');let cs=X.utils.aoa_to_sheet([['Palet','Kode SKU','Nama Produk','Stok Sistem Karton','Fisik Karton','Fisik Pcs','Selisih Karton','Status','Stok Sistem Pcs','Kedaluwarsa'],...compareRows()]);cs['!cols']=[10,14,48,18,14,10,14,18,16,14].map(wch=>({wch}));cs['!autofilter']={ref:cs['!ref']};X.utils.book_append_sheet(wb,cs,'Perbandingan');showOverlay('ok','Excel Berhasil Dibuat','File sedang diunduh ke perangkat Anda',1400);X.writeFile(wb,'cycle-count-'+loadedSession.replace(/[^a-z0-9_-]+/gi,'-')+'.xlsx')}catch(e){status('Gagal membuat Excel: '+err(e));showOverlay('err','Gagal Membuat Excel',err(e),0)}};
 $('template').onclick=()=>download('template-lokasi-sku.csv',[['Lokasi','SKU','NAMA PRODUK','Stok Pcs','Stok Karton','Kedaluwarsa']]);
 
 function parseText(text){text=text.replace(/^\uFEFF/,'');let first=text.split(/\r?\n/,1)[0],sep=first.includes('\t')?'\t':first.includes(';')?';':',';let out=[],row=[],cell='',quoted=false;for(let i=0;i<text.length;i++){let c=text[i];if(c==='"'){if(quoted&&text[i+1]==='"'){cell+='"';i++}else quoted=!quoted}else if(c===sep&&!quoted){row.push(cell.trim());cell=''}else if((c==='\r'||c==='\n')&&!quoted){if(c==='\r'&&text[i+1]==='\n')i++;row.push(cell.trim());if(row.some(Boolean))out.push(row);row=[];cell=''}else cell+=c}if(quoted)throw Error('CSV memiliki tanda kutip yang belum lengkap.');row.push(cell.trim());if(row.some(Boolean))out.push(row);return out}
@@ -484,7 +561,7 @@ function previewPlan(){preview=[];$('savePlan').disabled=true;try{let data=parse
 $('previewPlan').onclick=previewPlan;
 $('planText').oninput=()=>{preview=[];$('savePlan').disabled=true};
 $('planFile').onchange=async e=>{let f=e.target.files[0];if(!f)return;try{$('planText').value=await f.text();previewPlan()}catch(x){planStatus('File gagal dibaca.')}finally{e.target.value=''}};
-$('savePlan').onclick=()=>{if(!preview.length||!currentSession())return;if(!mayLeave())return;$('savePlan').disabled=true;planStatus('Menyimpan daftar…');call('savePlan',[currentSession(),preview],v=>{workspace=v;loadedSession=currentSession();selected='';draft={};dirty=false;$('locationPanel').hidden=true;summary();results();planStatus('Daftar bersama tersimpan.');status('Daftar siap. Scan lokasi untuk mulai.');preview=[];},e=>{$('savePlan').disabled=false;planStatus('Gagal: '+err(e))})};
+$('savePlan').onclick=()=>{if(!preview.length||!currentSession())return;if(!mayLeave())return;$('savePlan').disabled=true;planStatus('Menyimpan daftar…');showOverlay('loading','Menyimpan Daftar SKU…','Mengirim '+preview.length+' baris ke Google Sheets',0);call('savePlan',[currentSession(),preview],v=>{workspace=v;loadedSession=currentSession();selected='';draft={};dirty=false;$('locationPanel').hidden=true;summary();results();planStatus('Daftar bersama tersimpan.');status('Daftar siap. Scan lokasi untuk mulai.');preview=[];showOverlay('ok','Daftar SKU Tersimpan','Daftar siap digunakan untuk cycle count',1500)},e=>{$('savePlan').disabled=false;planStatus('Gagal: '+err(e));showOverlay('err','Gagal Menyimpan Daftar',err(e),0)})};
 
 function zxing(){if(window.ZXingBrowser)return Promise.resolve(window.ZXingBrowser);if(!zxingTask)zxingTask=new Promise((resolve,reject)=>{let s=document.createElement('script');s.src='https://unpkg.com/@zxing/browser@0.1.5/umd/zxing-browser.min.js';s.onload=()=>window.ZXingBrowser?resolve(window.ZXingBrowser):reject(Error('Pembaca tidak tersedia'));s.onerror=()=>reject(Error('Gagal memuat pembaca barcode'));document.head.append(s)}).catch(e=>{zxingTask=null;throw e});return zxingTask}
 const code39Alphabet='0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ-. $/+%*';
@@ -535,7 +612,7 @@ $('liveClose').onclick=stopLive;
 $('livePhoto').onclick=function(){fallbackPhoto(liveMode||scanMode)};
 $('liveTorch').onclick=async function(){if(!liveStream)return;var track=liveStream.getVideoTracks()[0];if(!track||!track.applyConstraints)return;try{liveTorchOn=!liveTorchOn;await track.applyConstraints({advanced:[{torch:liveTorchOn}]});$('liveTorch').textContent=liveTorchOn?'Matikan Senter':'Senter'}catch(e){}};
 function scan(mode,gallery=false){if(!ready())return;if(mode==='sku'&&!selected){status('Pilih lokasi dahulu.');return}scanMode=mode;if(gallery){let input=$('gallery');input.value='';input.click();return}startLive(mode)}
-async function onPhoto(e){let file=e.target.files[0],mode=scanMode;if(!file)return;status('Membaca barcode…');try{let code=(await readBarcode(file)).trim();if(!code)throw Error();if(mode==='location'){showLocation(code)}else if(mode==='serial'){if(scanTarget&&scanTarget.isConnected){scanTarget.value=code.toUpperCase();dirty=true;scanTarget.focus();status('Serial terbaca: '+code)}}else{let input=[...$('skuList').querySelectorAll('input[data-sku]')].find(x=>x.dataset.sku===norm(code));if(input){input.scrollIntoView({block:'center'});input.focus();status('SKU '+code+' ditemukan.')}else status('SKU '+code+' tidak ada di lokasi ini.')}}catch(x){status('Barcode belum terbaca [v6: '+(qrError||'tanpa detail')+']. Ketik manual.')}finally{e.target.value=''}}
+async function onPhoto(e){let file=e.target.files[0],mode=scanMode;if(!file)return;status('Membaca barcode…');showOverlay('loading','Membaca Barcode…','Menganalisis foto yang diambil',0);try{let code=(await readBarcode(file)).trim();if(!code)throw Error();hideOverlay();if(mode==='location'){showLocation(code)}else if(mode==='serial'){if(scanTarget&&scanTarget.isConnected){scanTarget.value=code.toUpperCase();dirty=true;scanTarget.focus();status('Serial terbaca: '+code)}}else{let input=[...$('skuList').querySelectorAll('input[data-sku]')].find(x=>x.dataset.sku===norm(code));if(input){input.scrollIntoView({block:'center'});input.focus();status('SKU '+code+' ditemukan.')}else status('SKU '+code+' tidak ada di lokasi ini.')}}catch(x){let msg='Barcode belum terbaca [v6: '+(qrError||'tanpa detail')+']. Silakan ketik manual.';status(msg);showOverlay('err','Barcode Tidak Terbaca',msg,0)}finally{e.target.value=''}}
 
 $('scanLocation').onclick=()=>scan('location');
 $('scanSku').onclick=()=>scan('sku');
@@ -585,5 +662,11 @@ loadDbInfo();
   };
 })();
 </script>
+<div id="fullOverlay" hidden role="alertdialog" aria-live="assertive" aria-modal="true">
+  <div id="fullOverlayIcon" class="spin"></div>
+  <div id="fullOverlayTitle">Memproses…</div>
+  <div id="fullOverlaySub">Mohon tunggu sebentar…</div>
+  <button id="fullOverlayBtn" type="button" hidden>OK</button>
+</div>
 </body>
 </html>

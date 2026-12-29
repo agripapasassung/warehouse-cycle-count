@@ -59,6 +59,10 @@ button.btnDelSm:hover:not(:disabled){background:#fee2e2}
 #emptyLocation{display:block;width:100%;margin-top:10px;background:#fefce8;color:#854d0e;border:1.5px solid #ca8a04;padding:12px 16px;font-size:15px;font-weight:700;border-radius:10px}
 #emptyLocation:hover:not(:disabled){background:#fef9c3}
 .emptyBadge{display:inline-block;background:#fef9c3;color:#854d0e;border:1px solid #eab308;padding:2px 8px;border-radius:999px;font-size:12px;font-weight:700;margin-left:6px}
+.resSearchWrap{display:flex;gap:8px;align-items:center;margin:12px 0 6px}
+.resSearchWrap input{flex:1;min-width:0;border:1.5px solid #79a18e;padding:10px 12px;border-radius:10px}
+.resSearchWrap button{flex-shrink:0;padding:10px 14px;border-radius:10px}
+#resSearchInfo{margin:0 0 6px;text-align:center}
 .resGroup{border:1px solid #d1e1d8;border-radius:10px;padding:10px 12px;margin-top:10px;background:#f8fbf9}
 .resHead{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:4px;flex-wrap:wrap}
 @keyframes fadeSlide{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:translateY(0)}}
@@ -231,6 +235,14 @@ h2, summary{
     <div class="tools"><button id="openDbBtn" type="button" class="secondary">Buka Google Sheets</button><button id="migrateDbBtn" type="button" class="secondary">Migrasi data lama</button></div>
     <p id="dbStatus" class="muted" role="status"></p>
   </details>
+  <div id="resSearchWrap" hidden>
+    <div class="resSearchWrap">
+      <input id="resSearch" type="search" placeholder="Cari palet, SKU, produk, atau serial…">
+      <button id="resSearchClear" type="button" class="secondary" aria-label="Hapus pencarian">✕</button>
+    </div>
+    <div class="tools"><button id="resSearchScan" type="button" class="secondary">📷 Scan untuk mencari</button></div>
+  </div>
+  <p id="resSearchInfo" class="muted" hidden></p>
   <div id="results"></div>
 </section>
 
@@ -759,7 +771,24 @@ function results(){
     byLoc.get(key).rows.push(r);
   }
   $('resultInfo').textContent=workspace.counts.length+' baris tersimpan ('+byLoc.size+' palet) untuk '+(loadedSession||'cycle count');
-  for(let grp of byLoc.values()){
+  let sw=$('resSearchWrap'),si=$('resSearch'),sinfo=$('resSearchInfo');
+  if(sw)sw.hidden=byLoc.size===0;
+  let q=si?norm(si.value):'';
+  let groups=[...byLoc.values()].filter(grp=>{
+    if(!q)return true;
+    if(norm(grp.label).includes(q))return true;
+    return grp.rows.some(r=>norm([r.sku,r.desc,r.serial,r.expiry].join(' ')).includes(q));
+  });
+  if(sinfo){
+    if(q&&byLoc.size>0){
+      sinfo.hidden=false;
+      sinfo.textContent=groups.length?('Menampilkan '+groups.length+' dari '+byLoc.size+' palet'):'Tidak ada hasil yang cocok dengan "'+si.value.trim()+'"';
+    }else{
+      sinfo.hidden=true;
+      sinfo.textContent='';
+    }
+  }
+  for(let grp of groups){
     let card=el('div',undefined,'resGroup');
     let head=el('div',undefined,'resHead');
     let title=el('strong','Palet '+grp.label+' ('+grp.rows.length+' baris SKU)');
@@ -780,6 +809,18 @@ function results(){
     }
     list.append(card);
   }
+}
+if($('resSearch')){
+  $('resSearch').addEventListener('input',results);
+}
+if($('resSearchClear')){
+  $('resSearchClear').onclick=function(){
+    if($('resSearch')){$('resSearch').value='';$('resSearch').focus()}
+    results();
+  };
+}
+if($('resSearchScan')){
+  $('resSearchScan').onclick=()=>scan('search');
 }
 
 function csvCell(v){let s=String(v??'');if(typeof v!=='number'&&/^[=+@-]/.test(s))s="'"+s;return '"'+s.replaceAll('"','""')+'"'}
@@ -836,16 +877,16 @@ async function readBarcode(file){
 
 var liveStream=null,liveRunning=false,liveRaf=0,liveMode='',liveTorchOn=false,liveDetector=null,liveCanvas=null,liveCtx=null,liveLastCheck=0;
 function beepOk(){try{if(navigator.vibrate)navigator.vibrate(80);var AC=window.AudioContext||window.webkitAudioContext;if(!AC)return;var a=new AC(),o=a.createOscillator(),g=a.createGain();o.type='sine';o.frequency.value=1200;g.gain.value=0.08;o.connect(g);g.connect(a.destination);o.start();o.stop(a.currentTime+0.12);setTimeout(function(){try{a.close()}catch(e){}},200)}catch(e){}}
-function applyScanned(code,mode){code=String(code||'').trim();if(!code)return;beepOk();if(mode==='location'){showLocation(code)}else if(mode==='serial'){if(scanTarget&&scanTarget.isConnected){scanTarget.value=code.toUpperCase();dirty=true;scanTarget.focus();status('Serial terbaca: '+code)}}else{let input=[...$('skuList').querySelectorAll('input[data-sku]')].find(x=>x.dataset.sku===norm(code));if(input){input.scrollIntoView({block:'center'});input.focus();status('SKU '+code+' ditemukan.')}else status('SKU '+code+' tidak ada di lokasi ini.')}}
+function applyScanned(code,mode){code=String(code||'').trim();if(!code)return;beepOk();if(mode==='search'){if($('resSearch')){$('resSearch').value=code.toUpperCase();results();$('resSearchWrap').scrollIntoView({behavior:'smooth',block:'center'});status('Mencari hasil: '+code)}}else if(mode==='location'){showLocation(code)}else if(mode==='serial'){if(scanTarget&&scanTarget.isConnected){scanTarget.value=code.toUpperCase();dirty=true;scanTarget.focus();status('Serial terbaca: '+code)}}else{let input=[...$('skuList').querySelectorAll('input[data-sku]')].find(x=>x.dataset.sku===norm(code));if(input){input.scrollIntoView({block:'center'});input.focus();status('SKU '+code+' ditemukan.')}else status('SKU '+code+' tidak ada di lokasi ini.')}}
 function stopLive(){liveRunning=false;if(liveRaf){cancelAnimationFrame(liveRaf);liveRaf=0}if(liveStream){try{liveStream.getTracks().forEach(t=>t.stop())}catch(e){}liveStream=null}liveTorchOn=false;var v=$('liveVideo');if(v)v.srcObject=null;var m=$('liveModal');if(m)m.hidden=true;var tb=$('liveTorch');if(tb){tb.hidden=true;tb.textContent='Senter'}}
 function fallbackPhoto(mode){stopLive();scanMode=mode;let input=$('camera');input.value='';input.click()}
 async function detectFrame(){if(!liveRunning)return;var now=Date.now();if(now-liveLastCheck>=140){liveLastCheck=now;var v=$('liveVideo');if(v&&v.readyState>=2&&v.videoWidth>0){var code='';try{if(liveDetector){var res=await liveDetector.detect(v);if(res&&res.length&&res[0].rawValue)code=res[0].rawValue}if(!code){if(!liveCanvas){liveCanvas=document.createElement('canvas');liveCtx=liveCanvas.getContext('2d',{willReadFrequently:true})}var scale=Math.min(1,720/Math.max(v.videoWidth,v.videoHeight));var w=Math.max(1,Math.round(v.videoWidth*scale)),h=Math.max(1,Math.round(v.videoHeight*scale));liveCanvas.width=w;liveCanvas.height=h;liveCtx.drawImage(v,0,0,w,h);var img=liveCtx.getImageData(0,0,w,h);if(window.jsQR){var q=window.jsQR(img.data,w,h);if(q&&q.data)code=q.data}if(!code&&typeof decode39Pixels==='function'){code=decode39Pixels(img.data,w,h)||''}}}catch(e){}if(code&&liveRunning){var mode=liveMode;stopLive();applyScanned(code,mode);return}}}liveRaf=requestAnimationFrame(detectFrame)}
-async function startLive(mode){if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){status('Kamera live tidak didukung, memakai mode foto.');fallbackPhoto(mode);return}liveMode=mode;scanMode=mode;$('liveModal').hidden=false;$('liveMsg').textContent='Membuka kamera…';try{liveStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},audio:false});var v=$('liveVideo');v.srcObject=liveStream;await v.play();var track=liveStream.getVideoTracks()[0];if(track&&track.getCapabilities){var caps=track.getCapabilities();if(caps&&caps.torch){$('liveTorch').hidden=false}}if('BarcodeDetector'in window){try{liveDetector=new BarcodeDetector()}catch(e){liveDetector=null}}if(!window.jsQR){loadQR().catch(function(){})}liveRunning=true;liveLastCheck=0;$('liveMsg').textContent='Arahkan kamera ke barcode / QR ('+(mode==='location'?'Palet':mode==='serial'?'Serial':'SKU')+')…';detectFrame()}catch(e){var msg='Kamera live gagal: '+(e&&e.name?e.name:'Error')+(e&&e.message?' - '+e.message:'');$('liveMsg').textContent=msg+'. Ketuk Foto Manual di bawah.';status(msg)}}
+async function startLive(mode){if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){status('Kamera live tidak didukung, memakai mode foto.');fallbackPhoto(mode);return}liveMode=mode;scanMode=mode;$('liveModal').hidden=false;$('liveMsg').textContent='Membuka kamera…';try{liveStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},audio:false});var v=$('liveVideo');v.srcObject=liveStream;await v.play();var track=liveStream.getVideoTracks()[0];if(track&&track.getCapabilities){var caps=track.getCapabilities();if(caps&&caps.torch){$('liveTorch').hidden=false}}if('BarcodeDetector'in window){try{liveDetector=new BarcodeDetector()}catch(e){liveDetector=null}}if(!window.jsQR){loadQR().catch(function(){})}liveRunning=true;liveLastCheck=0;$('liveMsg').textContent='Arahkan kamera ke barcode / QR ('+(mode==='location'?'Palet':mode==='serial'?'Serial':mode==='search'?'Cari Hasil':'SKU')+')…';detectFrame()}catch(e){var msg='Kamera live gagal: '+(e&&e.name?e.name:'Error')+(e&&e.message?' - '+e.message:'');$('liveMsg').textContent=msg+'. Ketuk Foto Manual di bawah.';status(msg)}}
 $('liveClose').onclick=stopLive;
 $('livePhoto').onclick=function(){fallbackPhoto(liveMode||scanMode)};
 $('liveTorch').onclick=async function(){if(!liveStream)return;var track=liveStream.getVideoTracks()[0];if(!track||!track.applyConstraints)return;try{liveTorchOn=!liveTorchOn;await track.applyConstraints({advanced:[{torch:liveTorchOn}]});$('liveTorch').textContent=liveTorchOn?'Matikan Senter':'Senter'}catch(e){}};
-function scan(mode,gallery=false){if(!ready())return;if(mode==='sku'&&!selected){status('Pilih lokasi dahulu.');return}scanMode=mode;if(gallery){let input=$('gallery');input.value='';input.click();return}startLive(mode)}
-async function onPhoto(e){let file=e.target.files[0],mode=scanMode;if(!file)return;status('Membaca barcode…');showOverlay('loading','Membaca Barcode…','Menganalisis foto yang diambil',0);try{let code=(await readBarcode(file)).trim();if(!code)throw Error();hideOverlay();if(mode==='location'){showLocation(code)}else if(mode==='serial'){if(scanTarget&&scanTarget.isConnected){scanTarget.value=code.toUpperCase();dirty=true;scanTarget.focus();status('Serial terbaca: '+code)}}else{let input=[...$('skuList').querySelectorAll('input[data-sku]')].find(x=>x.dataset.sku===norm(code));if(input){input.scrollIntoView({block:'center'});input.focus();status('SKU '+code+' ditemukan.')}else status('SKU '+code+' tidak ada di lokasi ini.')}}catch(x){let msg='Barcode belum terbaca [v6: '+(qrError||'tanpa detail')+']. Silakan ketik manual.';status(msg);showOverlay('err','Barcode Tidak Terbaca',msg,0)}finally{e.target.value=''}}
+function scan(mode,gallery=false){if(mode!=='search'&&!ready())return;if(mode==='sku'&&!selected){status('Pilih lokasi dahulu.');return}scanMode=mode;if(gallery){let input=$('gallery');input.value='';input.click();return}startLive(mode)}
+async function onPhoto(e){let file=e.target.files[0],mode=scanMode;if(!file)return;status('Membaca barcode…');showOverlay('loading','Membaca Barcode…','Menganalisis foto yang diambil',0);try{let code=(await readBarcode(file)).trim();if(!code)throw Error();hideOverlay();if(mode==='search'){if($('resSearch')){$('resSearch').value=code.toUpperCase();results();$('resSearchWrap').scrollIntoView({behavior:'smooth',block:'center'});status('Mencari hasil: '+code)}}else if(mode==='location'){showLocation(code)}else if(mode==='serial'){if(scanTarget&&scanTarget.isConnected){scanTarget.value=code.toUpperCase();dirty=true;scanTarget.focus();status('Serial terbaca: '+code)}}else{let input=[...$('skuList').querySelectorAll('input[data-sku]')].find(x=>x.dataset.sku===norm(code));if(input){input.scrollIntoView({block:'center'});input.focus();status('SKU '+code+' ditemukan.')}else status('SKU '+code+' tidak ada di lokasi ini.')}}catch(x){let msg='Barcode belum terbaca [v6: '+(qrError||'tanpa detail')+']. Silakan ketik manual.';status(msg);showOverlay('err','Barcode Tidak Terbaca',msg,0)}finally{e.target.value=''}}
 
 $('scanLocation').onclick=()=>scan('location');
 $('scanSku').onclick=()=>scan('sku');

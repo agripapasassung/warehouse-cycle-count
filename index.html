@@ -118,6 +118,47 @@ input[data-field="sku"],input[data-field="desc"],input[data-field="serial"]{text
 #fullOverlay.err #fullOverlayBtn,#fullOverlay.del #fullOverlayBtn{color:#7f1d1d}
 @keyframes ovSpin{to{transform:rotate(360deg)}}
 @keyframes ovFade{from{opacity:0}to{opacity:1}}
+
+/* Rata tengah angka & teks pada form input palet (termasuk iPhone Safari) */
+input:not([type="file"]):not([type="checkbox"]):not([type="radio"]){
+  text-align:center;
+}
+input::placeholder{
+  text-align:center;
+}
+input[type="date"]::-webkit-date-and-time-value{
+  text-align:center;
+}
+#locationTitle,
+#locationInfo,
+#locationPanel label{
+  text-align:center;
+}
+#locationPanel .item > button.secondary{
+  display:block;
+  margin:8px auto 0;
+}
+
+/* Rata tengah tombol, status, dan judul kartu utama */
+main section > h2,
+main section > label,
+#progressText,
+#status,
+#planStatus,
+#resultInfo,
+#compareBox > h2,
+#compareBox > p,
+footer{
+  text-align:center;
+}
+.tools{
+  justify-content:center;
+}
+#export,
+#compareBox > button.secondary{
+  display:block;
+  margin:8px auto 0;
+}
 </style>
 </head>
 <body>

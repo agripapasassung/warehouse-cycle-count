@@ -264,7 +264,7 @@ h2, summary{
   <div class="tools"><button id="saveApiUrl" type="button">Simpan &amp; Tes Koneksi</button></div>
   <p id="apiStatus" class="muted" role="status"></p>
 </details>
-<footer>Warehouse Daily Cycle Count · Pembaca QR &amp; Code 39 aktif</footer>
+<footer>Warehouse Daily Cycle Count · Pembaca QR &amp; Code 39 aktif<br><button id="testSoundBtn" type="button" class="secondary" style="margin-top:8px;padding:6px 12px;font-size:12px">🔊 Tes Suara</button></footer>
 </main>
 
 <div id="liveModal" hidden>
@@ -352,6 +352,59 @@ function showSaveBanner(msg,variant='ok'){
   saveBannerTimer=setTimeout(()=>b.classList.remove('show'),8000);
   b.scrollIntoView({behavior:'smooth',block:'center'});
 }
+var audioCtx=null,audioUnlocked=false;
+function ensureAudio(){
+  try{
+    if(navigator.audioSession&&navigator.audioSession.type!=='playback'){
+      try{navigator.audioSession.type='playback'}catch(e){}
+    }
+    var AC=window.AudioContext||window.webkitAudioContext;
+    if(!AC)return null;
+    if(!audioCtx)audioCtx=new AC();
+    if(audioCtx.state==='suspended')audioCtx.resume().catch(function(){});
+    if(!audioUnlocked&&audioCtx.state==='running'){
+      var buf=audioCtx.createBuffer(1,1,22050);
+      var s=audioCtx.createBufferSource();s.buffer=buf;s.connect(audioCtx.destination);
+      s.start(0);audioUnlocked=true;
+    }
+    return audioCtx;
+  }catch(e){return null}
+}
+document.addEventListener('touchstart',ensureAudio,{passive:true});
+document.addEventListener('click',ensureAudio,{passive:true});
+function playSound(type){
+  try{
+    if(navigator.vibrate){
+      if(type==='ok')navigator.vibrate([60,40,80]);
+      else if(type==='del')navigator.vibrate(100);
+      else if(type==='err')navigator.vibrate([140,60,140]);
+    }
+    var a=ensureAudio();if(!a)return;
+    var go=function(){
+      var now=a.currentTime;
+      function tone(freq,start,dur,vol,wave){
+        var o=a.createOscillator(),g=a.createGain();
+        o.type=wave||'sine';o.frequency.setValueAtTime(freq,now+start);
+        g.gain.setValueAtTime(0.001,now+start);
+        g.gain.exponentialRampToValueAtTime(vol||0.22,now+start+0.015);
+        g.gain.exponentialRampToValueAtTime(0.001,now+start+dur);
+        o.connect(g);g.connect(a.destination);
+        o.start(now+start);o.stop(now+start+dur+0.03);
+      }
+      if(type==='ok'){
+        tone(880,0,0.12,0.26,'sine');
+        tone(1318.5,0.12,0.22,0.28,'sine');
+      }else if(type==='del'){
+        tone(520,0,0.13,0.22,'triangle');
+        tone(340,0.12,0.18,0.22,'triangle');
+      }else if(type==='err'){
+        tone(280,0,0.14,0.22,'square');
+        tone(210,0.18,0.20,0.22,'square');
+      }
+    };
+    if(a.state==='suspended'){a.resume().then(go).catch(function(){});}else{go();}
+  }catch(e){}
+}
 var overlayTimer=null;
 function showOverlay(mode,title,sub,autoCloseMs){
   let ov=$('fullOverlay'),ic=$('fullOverlayIcon'),ti=$('fullOverlayTitle'),su=$('fullOverlaySub'),bt=$('fullOverlayBtn'),cb=$('fullOverlayCancel');
@@ -373,6 +426,7 @@ function showOverlay(mode,title,sub,autoCloseMs){
   ti.textContent=title||'';
   su.textContent=sub||'';
   ov.hidden=false;
+  if(mode==='ok'||mode==='del'||mode==='err')playSound(mode);
   if(autoCloseMs>0){
     overlayTimer=setTimeout(hideOverlay,autoCloseMs);
   }
@@ -399,6 +453,7 @@ function hideOverlay(){
 if($('fullOverlayBtn'))$('fullOverlayBtn').onclick=hideOverlay;
 if($('fullOverlay'))$('fullOverlay').onclick=function(e){if(e.target===this&&!$('fullOverlayBtn').hidden)hideOverlay()};
 document.addEventListener('keydown',function(e){if(e.key==='Escape'&&$('fullOverlay')&&!$('fullOverlay').hidden&&!$('fullOverlayBtn').hidden)hideOverlay()});
+if($('testSoundBtn'))$('testSoundBtn').onclick=function(){playSound('ok')};
 
 function status(t){$('status').textContent=t;if(/barcode|Serial|SKU/i.test(t))toast(t)}
 function planStatus(t){$('planStatus').textContent=t}

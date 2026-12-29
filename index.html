@@ -173,7 +173,6 @@ footer{
     <div><label>ID cycle count</label><input id="session"></div>
     <div><label>Tanggal</label><input id="date" type="date"></div>
   </div>
-  <label>Nama petugas</label><input id="counter" placeholder="Nama petugas">
   <div class="tools"><button id="load">Muat cycle count</button></div>
   <p id="progressText" class="muted">0 / 109 palet (0.0%)</p>
   <progress id="progress" max="109" value="0"></progress>
@@ -476,8 +475,8 @@ $('location').addEventListener('change',e=>{let loc=e.target.value.trim();if([..
 
 $('saveLocation').onclick=()=>{
   if(!ready()||!selected)return;
-  let counter=$('counter').value.trim(),date=$('date').value;
-  if(!counter||!date){status('Isi nama petugas dan tanggal.');return}
+  let counter='-',date=$('date').value;
+  if(!date){status('Isi tanggal terlebih dahulu.');return}
   let entries=[...$('skuList').querySelectorAll('[data-line]')].map(line=>{
     let f=k=>line.querySelector('[data-field="'+k+'"]').value;
     return {sku:f('sku'),desc:f('desc'),serial:f('serial'),pcs:f('pcs'),cartons:f('cartons'),expiry:f('expiry')};

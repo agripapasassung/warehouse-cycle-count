@@ -47,6 +47,15 @@ footer{font-size:12px;color:#506b60;margin:10px 0}
   box-shadow:0 2px 8px rgba(20,83,45,.08);
 }
 .saveBanner.show{display:flex;animation:fadeSlide .25s ease}
+.saveBanner.danger{background:#fee2e2;color:#7f1d1d;border-color:#fca5a5}
+button.danger{background:#b91c1c;color:white;border:0}
+button.danger:hover:not(:disabled){background:#991b1b}
+button.btnDelSm{background:#fef2f2;color:#991b1b;border:1.5px solid #dc2626;padding:6px 11px;font-size:13px;font-weight:700;border-radius:8px}
+button.btnDelSm:hover:not(:disabled){background:#fee2e2}
+#deleteLocation{display:block;width:100%;margin-top:10px;background:#fef2f2;color:#991b1b;border:1.5px solid #dc2626;padding:12px 16px;font-size:15px;font-weight:700;border-radius:10px}
+#deleteLocation:hover:not(:disabled){background:#fee2e2}
+.resGroup{border:1px solid #d1e1d8;border-radius:10px;padding:10px 12px;margin-top:10px;background:#f8fbf9}
+.resHead{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:4px;flex-wrap:wrap}
 @keyframes fadeSlide{from{opacity:0;transform:translateY(-6px)}to{opacity:1;transform:translateY(0)}}
 
 input[data-field="expiry"]{width:100%!important;min-width:100%;max-width:none;box-sizing:border-box;margin-left:0;min-height:58px;padding:14px 16px;font-size:20px;border:2px solid #79a18e;border-radius:10px;display:block;-webkit-appearance:none}
@@ -103,6 +112,7 @@ input[data-field="sku"],input[data-field="desc"],input[data-field="serial"]{text
     <div id="skuList"></div>
     <div class="tools"><button id="addLine" class="secondary">+ TAMBAH SKU</button><button id="removeLine" class="secondary">HAPUS BARIS</button></div>
     <button id="saveLocation">SIMPAN DAN LANJUT PALET BERIKUTNYA</button>
+    <button id="deleteLocation" type="button" hidden>HAPUS PALET INI DARI HASIL TERSIMPAN</button>
   </div>
 </section>
 
@@ -200,11 +210,11 @@ function toast(t){
   if(!d){d=document.createElement('div');d.id='toast';d.style.cssText='position:fixed;left:10px;right:10px;bottom:10px;z-index:10000;background:#193c33;color:white;padding:14px;border-radius:10px;font-size:15px';document.body.append(d)}
   d.textContent=t;d.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>d.hidden=true,15000);
 }
-function showSaveBanner(msg){
+function showSaveBanner(msg,variant='ok'){
   let b=$('saveBanner');
   if(!b)return;
   b.textContent=msg;
-  b.classList.add('show');
+  b.className='saveBanner show'+(variant==='danger'?' danger':'');
   clearTimeout(saveBannerTimer);
   saveBannerTimer=setTimeout(()=>b.classList.remove('show'),8000);
   b.scrollIntoView({behavior:'smooth',block:'center'});
@@ -279,6 +289,9 @@ function showLocation(loc,skipConfirm=false){
     let old=workspace.counts.filter(c=>norm(c.location)===norm(loc)&&norm(c.sku)===norm(p.sku));
     if(old.length)for(let c of old)addLine(list,p,c);else addLine(list,p,{});
   }
+  let hasSaved=workspace.counts.some(c=>norm(c.location)===norm(loc));
+  let delBtn=$('deleteLocation');
+  if(delBtn)delBtn.hidden=!hasSaved;
   status('');
 }
 
@@ -359,6 +372,7 @@ $('saveLocation').onclick=()=>{
     summary();
     results();
     $('locationPanel').hidden=true;
+    if($('deleteLocation'))$('deleteLocation').hidden=true;
     selected='';
     $('location').value='';
     status('');
@@ -369,6 +383,36 @@ $('saveLocation').onclick=()=>{
     status('Gagal menyimpan: '+err(e));
   });
 };
+
+function deleteSavedLocation(loc,btnEl){
+  if(!ready())return;
+  loc=String(loc||'').trim();
+  if(!loc)return;
+  if(!confirm('Hapus seluruh data tersimpan untuk palet '+loc+' di sesi '+loadedSession+'? Tindakan ini tidak bisa dibatalkan.'))return;
+  if(btnEl)btnEl.disabled=true;
+  status('Menghapus palet '+loc+'…');
+  call('deleteLocation',[{session:loadedSession,location:loc}],v=>{
+    workspace=v;
+    if(btnEl)btnEl.disabled=false;
+    if(norm(selected)===norm(loc)){
+      dirty=false;
+      selected='';
+      $('location').value='';
+      $('locationPanel').hidden=true;
+      if($('deleteLocation'))$('deleteLocation').hidden=true;
+    }
+    summary();
+    results();
+    status('');
+    showSaveBanner('✕ Palet '+loc+' berhasil dihapus dari hasil tersimpan','danger');
+  },e=>{
+    if(btnEl)btnEl.disabled=false;
+    status('Gagal menghapus palet '+loc+': '+err(e));
+  });
+}
+if($('deleteLocation')){
+  $('deleteLocation').onclick=function(){if(selected)deleteSavedLocation(selected,this)};
+}
 
 var diffOnly=true;
 function compareRows(){
@@ -402,12 +446,29 @@ function showCompare(){
 function results(){
   showCompare();
   let list=$('results');list.replaceChildren();
-  $('resultInfo').textContent=workspace.counts.length+' baris tersimpan untuk '+(loadedSession||'cycle count');
+  let byLoc=new Map();
   workspace.counts.sort((a,b)=>String(a.location).trim().toUpperCase().localeCompare(String(b.location).trim().toUpperCase(),'id',{numeric:true})||String(a.sku).localeCompare(String(b.sku),'id',{numeric:true}));
   for(let r of workspace.counts){
-    let box=el('div',undefined,'item');
-    box.append(el('strong',r.location+' · '+r.sku),el('p','Serial '+(r.serial||'—')+' · '+(r.pcs??r.actual??0)+' pcs + '+(r.cartons||0)+' karton · Kedaluwarsa '+(r.expiry||'—'),'muted'));
-    list.append(box);
+    let key=norm(r.location);
+    if(!byLoc.has(key))byLoc.set(key,{label:String(r.location).trim(),rows:[]});
+    byLoc.get(key).rows.push(r);
+  }
+  $('resultInfo').textContent=workspace.counts.length+' baris tersimpan ('+byLoc.size+' palet) untuk '+(loadedSession||'cycle count');
+  for(let grp of byLoc.values()){
+    let card=el('div',undefined,'resGroup');
+    let head=el('div',undefined,'resHead');
+    let title=el('strong','Palet '+grp.label+' ('+grp.rows.length+' baris SKU)');
+    let delBtn=el('button','Hapus palet','btnDelSm');
+    delBtn.type='button';
+    delBtn.onclick=()=>deleteSavedLocation(grp.label,delBtn);
+    head.append(title,delBtn);
+    card.append(head);
+    for(let r of grp.rows){
+      let row=el('div',undefined,'item');
+      row.append(el('strong',r.sku+(r.desc?' — '+r.desc:'')),el('p','Serial '+(r.serial||'—')+' · '+(r.pcs??r.actual??0)+' pcs + '+(r.cartons||0)+' karton · Kedaluwarsa '+(r.expiry||'—'),'muted'));
+      card.append(row);
+    }
+    list.append(card);
   }
 }
 

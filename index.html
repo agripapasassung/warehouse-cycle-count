@@ -567,10 +567,31 @@ $('saveLocation').onclick=()=>{
     let f=k=>line.querySelector('[data-field="'+k+'"]').value;
     return {sku:f('sku'),desc:f('desc'),serial:f('serial'),pcs:f('pcs'),cartons:f('cartons'),expiry:f('expiry')};
   });
-  if(!entries.length||entries.some(r=>!r.sku.trim()||!r.serial.trim()||!r.expiry||[r.pcs,r.cartons].some(x=>x===''||!Number.isSafeInteger(Number(x))||Number(x)<0))){
-    status('Lengkapi SKU, serial, kedaluwarsa dan jumlah yang valid.');return;
+  let missing=[];
+  if(!entries.length){
+    missing.push('Minimal 1 baris SKU');
+  }else{
+    entries.forEach((r,idx)=>{
+      let rowMissing=[];
+      if(!r.sku.trim())rowMissing.push('Kode SKU');
+      if(!r.serial.trim())rowMissing.push('Serial / Batch');
+      if(!r.expiry)rowMissing.push('Tanggal Kedaluwarsa');
+      if([r.pcs,r.cartons].some(x=>x===''||!Number.isSafeInteger(Number(x))||Number(x)<0))rowMissing.push('Jumlah Karton/Pcs');
+      if(rowMissing.length)missing.push((entries.length>1?'Baris '+(idx+1)+': ':'')+rowMissing.join(', '));
+    });
   }
-  if(new Set(entries.map(r=>norm(r.sku))).size>8){status('Maksimal 8 SKU per palet.');return}
+  if(missing.length){
+    let msg='Lengkapi bagian berikut terlebih dahulu:\n'+missing.join('\n');
+    status(msg);
+    showOverlay('err','Data Belum Lengkap',msg,0);
+    return;
+  }
+  if(new Set(entries.map(r=>norm(r.sku))).size>8){
+    let msg='Maksimal 8 SKU per palet.';
+    status(msg);
+    showOverlay('err','Melebihi Batas SKU',msg,0);
+    return;
+  }
   let loc=selected;
   $('saveLocation').disabled=true;
   status('Menyimpan…');

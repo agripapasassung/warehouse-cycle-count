@@ -292,8 +292,19 @@ function status(t){$('status').textContent=t;if(/barcode|Serial|SKU/i.test(t))to
 function planStatus(t){$('planStatus').textContent=t}
 function err(e){return e&&e.message?e.message:String(e)}
 
+const API_URL_VERSION='2026-12-29-v1';
 const DEFAULT_API_URL='https://script.google.com/macros/s/AKfycbxzoD3DZk_uK5qFuwd0UxrrvgWZcdQqlgDoQW6x3IrJhBsO-CmHlnN8fQM20DUHzUWK/exec';
-function getApiUrl(){try{return (localStorage.getItem('WCC_API_URL')||DEFAULT_API_URL||'').trim()}catch(e){return DEFAULT_API_URL}}
+function getApiUrl(){
+  try{
+    var savedVer=localStorage.getItem('WCC_API_URL_VER');
+    if(savedVer!==API_URL_VERSION){
+      localStorage.setItem('WCC_API_URL',DEFAULT_API_URL);
+      localStorage.setItem('WCC_API_URL_VER',API_URL_VERSION);
+      return DEFAULT_API_URL;
+    }
+    return (localStorage.getItem('WCC_API_URL')||DEFAULT_API_URL||'').trim();
+  }catch(e){return DEFAULT_API_URL}
+}
 function setConnPill(state,text){var p=$('connPill');if(!p)return;p.className='connPill'+(state==='ok'?' ok':state==='err'?' err':'');p.textContent=text;}
 function apiStatus(t){var el=$('apiStatus');if(el)el.textContent=t}
 function call(name,args,ok,fail){
@@ -649,7 +660,7 @@ loadDbInfo();
   if(btn)btn.onclick=function(){
     var val=$('apiUrlInput').value.trim();
     if(!/^https:\/\/script\.google\.com\/macros\/s\/.+\/exec/.test(val)){apiStatus('URL harus berformat https://script.google.com/macros/s/.../exec');return}
-    try{localStorage.setItem('WCC_API_URL',val)}catch(e){}
+    try{localStorage.setItem('WCC_API_URL',val);localStorage.setItem('WCC_API_URL_VER',API_URL_VERSION)}catch(e){}
     apiStatus('Menguji koneksi…');
     call('getDbSheetInfo',[],function(info){
       setConnPill('ok','● Terhubung');

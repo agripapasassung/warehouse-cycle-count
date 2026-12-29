@@ -52,7 +52,7 @@ footer{font-size:12px;color:#506b60;margin:10px 0}
 .saveBanner.danger{background:#fee2e2;color:#7f1d1d;border-color:#fca5a5}
 button.danger{background:#b91c1c;color:white;border:0}
 button.danger:hover:not(:disabled){background:#991b1b}
-button.btnDelSm{background:#fef2f2;color:#991b1b;border:1.5px solid #dc2626;padding:6px 11px;font-size:13px;font-weight:700;border-radius:8px}
+button.btnDelSm{background:#fee2e2;color:#991b1b;border:1.5px solid #dc2626;padding:7px 12px;font-size:13px;font-weight:700;border-radius:8px}
 button.btnDelSm:hover:not(:disabled){background:#fee2e2}
 #deleteLocation{display:block;width:100%;margin-top:10px;background:#fef2f2;color:#991b1b;border:1.5px solid #dc2626;padding:12px 16px;font-size:15px;font-weight:700;border-radius:10px}
 #deleteLocation:hover:not(:disabled){background:#fee2e2}
@@ -159,6 +159,21 @@ footer{
   display:block;
   margin:8px auto 0;
 }
+
+.pair label{
+  text-align:center;
+}
+#date{
+  width:100%!important;
+  display:block;
+  margin:0 auto;
+}
+
+/* Judul kartu & bagian menggunakan HURUF BESAR SEMUA */
+h2, summary{
+  text-transform:uppercase;
+  letter-spacing:.3px;
+}
 </style>
 </head>
 <body>
@@ -173,6 +188,7 @@ footer{
     <div><label>ID cycle count</label><input id="session"></div>
     <div><label>Tanggal</label><input id="date" type="date"></div>
   </div>
+  <label>Nama petugas</label><input id="counter" placeholder="Nama petugas">
   <div class="tools"><button id="load">Muat cycle count</button></div>
   <p id="progressText" class="muted">0 / 109 palet (0.0%)</p>
   <progress id="progress" max="109" value="0"></progress>
@@ -191,7 +207,7 @@ footer{
     <p id="locationInfo" class="muted"></p>
     <div class="tools"><button id="scanSku" class="secondary" hidden>📷 Scan SKU opsional</button></div>
     <div id="skuList"></div>
-    <div class="tools"><button id="addLine" class="secondary">+ TAMBAH SKU</button><button id="removeLine" class="secondary">HAPUS BARIS</button></div>
+    <div class="tools"><button id="addLine" class="secondary">+ TAMBAH SKU</button><button id="removeLine" class="secondary">- HAPUS SKU</button></div>
     <button id="saveLocation">SIMPAN DAN LANJUT PALET BERIKUTNYA</button>
     <button id="deleteLocation" type="button" hidden>HAPUS PALET INI DARI HASIL TERSIMPAN</button>
   </div>
@@ -228,7 +244,7 @@ footer{
   <div class="tools"><button id="saveApiUrl" type="button">Simpan &amp; Tes Koneksi</button></div>
   <p id="apiStatus" class="muted" role="status"></p>
 </details>
-<footer>Pembaca Code 39 tersedia. Demo bersama. Gunakan data contoh sesuai pengaturan akses saat ini.</footer>
+<footer>Warehouse Daily Cycle Count · Pembaca QR &amp; Code 39 aktif</footer>
 </main>
 
 <div id="liveModal" hidden>
@@ -251,6 +267,15 @@ const TOTAL_PALLETS=PALLET_LOCATIONS.length;
 let workspace={plans:[],counts:[]},loadedSession='',selected='',draft={},dirty=false,preview=[],scanMode='location',zxingTask=null;
 let now=new Date(),today=[now.getFullYear(),String(now.getMonth()+1).padStart(2,'0'),String(now.getDate()).padStart(2,'0')].join('-');
 $('date').value=today;$('session').value='CC-'+today.replaceAll('-','');
+try{
+  var savedCounter=localStorage.getItem('WCC_COUNTER_NAME');
+  if(savedCounter&&$('counter'))$('counter').value=savedCounter;
+}catch(e){}
+if($('counter')){
+  $('counter').addEventListener('input',function(){
+    try{localStorage.setItem('WCC_COUNTER_NAME',this.value.trim())}catch(e){}
+  });
+}
 let locationDatalist=document.createElement('datalist');locationDatalist.id='locationCatalog';$('location').setAttribute('list','locationCatalog');document.body.append(locationDatalist);
 for(const loc of PALLET_LOCATIONS){let o=document.createElement('option');o.value=loc;locationDatalist.append(o)}
 let skuDatalist=document.createElement('datalist');skuDatalist.id='skuCatalog';
@@ -475,8 +500,8 @@ $('location').addEventListener('change',e=>{let loc=e.target.value.trim();if([..
 
 $('saveLocation').onclick=()=>{
   if(!ready()||!selected)return;
-  let counter='-',date=$('date').value;
-  if(!date){status('Isi tanggal terlebih dahulu.');return}
+  let counter=$('counter').value.trim(),date=$('date').value;
+  if(!counter||!date){let msg='Isi nama petugas dan tanggal terlebih dahulu.';status(msg);showOverlay('err','Data Belum Lengkap',msg,0);return}
   let entries=[...$('skuList').querySelectorAll('[data-line]')].map(line=>{
     let f=k=>line.querySelector('[data-field="'+k+'"]').value;
     return {sku:f('sku'),desc:f('desc'),serial:f('serial'),pcs:f('pcs'),cartons:f('cartons'),expiry:f('expiry')};
@@ -485,7 +510,6 @@ $('saveLocation').onclick=()=>{
     status('Lengkapi SKU, serial, kedaluwarsa dan jumlah yang valid.');return;
   }
   if(new Set(entries.map(r=>norm(r.sku))).size>8){status('Maksimal 8 SKU per palet.');return}
-  if(!confirm('Simpan seluruh hitungan palet '+selected+'?'))return;
   let loc=selected;
   $('saveLocation').disabled=true;
   status('Menyimpan…');

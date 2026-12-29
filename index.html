@@ -223,7 +223,7 @@ function status(t){$('status').textContent=t;if(/barcode|Serial|SKU/i.test(t))to
 function planStatus(t){$('planStatus').textContent=t}
 function err(e){return e&&e.message?e.message:String(e)}
 
-const DEFAULT_API_URL='https://script.google.com/macros/s/AKfycbx-tAPjVSSsgee5bEzzijxV307J0vWTTi-__Fo4ZO-dz5ajn6h7sbpfwlI0vagz3xmo/exec';
+const DEFAULT_API_URL='https://script.google.com/macros/s/AKfycbxzoD3DZk_uK5qFuwd0UxrrvgWZcdQqlgDoQW6x3IrJhBsO-CmHlnN8fQM20DUHzUWK/exec';
 function getApiUrl(){try{return (localStorage.getItem('WCC_API_URL')||DEFAULT_API_URL||'').trim()}catch(e){return DEFAULT_API_URL}}
 function setConnPill(state,text){var p=$('connPill');if(!p)return;p.className='connPill'+(state==='ok'?' ok':state==='err'?' err':'');p.textContent=text;}
 function apiStatus(t){var el=$('apiStatus');if(el)el.textContent=t}

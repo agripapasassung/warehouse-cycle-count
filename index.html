@@ -21,6 +21,8 @@ button.secondary:hover:not(:disabled){background:#dcfce7}
 button:disabled{opacity:.48;cursor:not-allowed}
 .tools{display:flex;gap:8px;flex-wrap:wrap;margin:9px 0}
 .pair{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#date{min-height:46px;white-space:nowrap}
+@media(max-width:440px){.pair{grid-template-columns:1fr}}
 .muted{font-size:13px;color:#506b60}
 .item{border-top:1px solid #d6e3da;padding:12px 0}
 .item p{margin:4px 0}
@@ -292,8 +294,8 @@ function status(t){$('status').textContent=t;if(/barcode|Serial|SKU/i.test(t))to
 function planStatus(t){$('planStatus').textContent=t}
 function err(e){return e&&e.message?e.message:String(e)}
 
-const API_URL_VERSION='2026-12-29-v1';
-const DEFAULT_API_URL='https://script.google.com/macros/s/AKfycbxzoD3DZk_uK5qFuwd0UxrrvgWZcdQqlgDoQW6x3IrJhBsO-CmHlnN8fQM20DUHzUWK/exec';
+const API_URL_VERSION='2026-12-29-v2';
+const DEFAULT_API_URL='https://script.google.com/macros/s/AKfycbx8lo5nVThRg79trlqkXLFHd-GRVclwlMlfdoAERrpf1oMknt_LaPp7WomCG88ncz__/exec';
 function getApiUrl(){
   try{
     var savedVer=localStorage.getItem('WCC_API_URL_VER');

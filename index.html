@@ -387,7 +387,90 @@ input[data-field="sku"],input[data-field="desc"],input[data-field="serial"]{text
 #saveLocation:hover:not(:disabled){color:#ECFDF5}
 .quantityPair{display:grid;grid-template-columns:1fr 1fr;gap:10px;align-items:end}
 @media(max-width:400px){.quantityPair{grid-template-columns:1fr}}
-.quantityPair input{min-width:0;font-size:20px;font-weight:700}
+.quantityPair input{min-width:0;font-size:21px;font-weight:800;border:0;border-radius:0;background:transparent;min-height:52px;padding:10px 4px;box-shadow:none!important}
+.quantityPair input::-webkit-outer-spin-button,
+.quantityPair input::-webkit-inner-spin-button{-webkit-appearance:none;margin:0}
+.quantityPair input[type="number"]{-moz-appearance:textfield;appearance:textfield}
+.qtyWheelWrap{
+  position:relative;
+  border:1.5px solid var(--border-strong);
+  border-radius:14px;
+  background:var(--surface-2);
+  overflow:hidden;
+  transition:border-color .15s ease,box-shadow .15s ease;
+}
+.qtyWheelWrap:focus-within,.qtyWheelWrap:hover{
+  border-color:var(--accent);
+  box-shadow:0 0 0 3px rgba(16,185,129,.18);
+}
+.qtyWheelBand{
+  position:absolute;
+  left:6px;right:6px;top:44px;height:44px;
+  border-radius:10px;
+  background:rgba(16,185,129,.14);
+  border:1.5px solid rgba(16,185,129,.55);
+  pointer-events:none;
+  z-index:1;
+}
+.qtyWheelList{
+  position:relative;
+  z-index:2;
+  height:132px;
+  overflow-y:auto;
+  overflow-x:hidden;
+  scroll-snap-type:y mandatory;
+  -webkit-overflow-scrolling:touch;
+  scrollbar-width:none;
+  -webkit-mask-image:linear-gradient(to bottom,transparent 0%,#000 30%,#000 70%,transparent 100%);
+  mask-image:linear-gradient(to bottom,transparent 0%,#000 30%,#000 70%,transparent 100%);
+}
+.qtyWheelList::-webkit-scrollbar{display:none}
+.qtyWheelSpacer{height:44px;flex-shrink:0}
+.qtyWheelItem{
+  height:44px;
+  line-height:44px;
+  text-align:center;
+  font-size:19px;
+  font-weight:700;
+  color:#7A919E;
+  scroll-snap-align:center;
+  cursor:pointer;
+  user-select:none;
+  transition:color .12s ease,transform .12s ease;
+}
+.qtyWheelItem.active{
+  font-size:23px;
+  font-weight:800;
+  color:#FFFFFF;
+  transform:scale(1.06);
+}
+.qtyWheelFoot{
+  display:flex;
+  justify-content:center;
+  margin-top:6px;
+}
+.qtyTypeBtn{
+  min-height:32px;
+  padding:4px 12px;
+  font-size:12px;
+  font-weight:700;
+  border-radius:999px;
+  background:transparent;
+  color:var(--muted);
+  border:1px solid var(--border);
+}
+.qtyTypeBtn:hover:not(:disabled){
+  background:var(--surface-3);
+  color:var(--text);
+  border-color:var(--accent-border);
+}
+.qtyManualInput{
+  margin-top:6px;
+  min-height:46px;
+  font-size:19px;
+  font-weight:800;
+  padding:8px 10px;
+}
 .quantitySlash{font-size:18px;font-weight:700;text-align:center;line-height:1;padding:5px 0 0;color:var(--accent-text)}
 .activeLine{
   border:2px solid var(--accent)!important;
@@ -965,49 +1048,218 @@ function addLine(parent,p={},old={}){
   attachPicker(fields.sku,SKU_CATALOG,x=>x[0],x=>x[0]+' — '+x[1]);
   let skuScan=el('button','📷 Scan SKU','secondary');skuScan.onclick=()=>{scanTarget=fields.sku;scan('serial')};line.append(skuScan);
   field('NAMA PRODUK','desc','text',old.desc||p.desc||'');
-  let qtyRow=el('div',undefined,'quantityPair'),carton=field('Jumlah karton','cartons','number',old.cartons??0),cartonLabel=carton.previousElementSibling,pcs=field('Jumlah pcs','pcs','number',old.pcs??old.actual??0),pcsLabel=pcs.previousElementSibling,cartonBox=el('div'),pcsBox=el('div');
-  cartonBox.append(cartonLabel,carton);pcsBox.append(pcsLabel,pcs);qtyRow.append(cartonBox,pcsBox);line.append(qtyRow);
+  function makeQtyWheel(label,key,initVal){
+    let box=el('div');
+    let l=el('label',label);
+    let startNum=Math.max(0,Math.floor(Number(initVal)||0));
+    let maxVal=Math.max(500,startNum+100);
+    let hidden=el('input');
+    hidden.type='hidden';
+    hidden.dataset.field=key;
+    hidden.value=String(startNum);
+
+    let wrap=el('div',undefined,'qtyWheelWrap');
+    let band=el('div',undefined,'qtyWheelBand');
+    let scroller=el('div',undefined,'qtyWheelList');
+    scroller.setAttribute('role','listbox');
+    scroller.setAttribute('aria-label',label);
+    const ITEM_H=44;
+    let items=[];
+    let activeIdx=-1;
+
+    function buildOptions(upTo){
+      let frag=document.createDocumentFragment();
+      let topSp=el('div',undefined,'qtyWheelSpacer');
+      frag.append(topSp);
+      items=[];
+      for(let n=0;n<=upTo;n++){
+        let it=el('div',String(n),'qtyWheelItem');
+        it.dataset.val=String(n);
+        it.onclick=()=>{scroller.scrollTo({top:n*ITEM_H,behavior:'smooth'})};
+        items.push(it);
+        frag.append(it);
+      }
+      let botSp=el('div',undefined,'qtyWheelSpacer');
+      frag.append(botSp);
+      scroller.replaceChildren(frag);
+      maxVal=upTo;
+      activeIdx=-1;
+    }
+
+    function setActive(val,updateHidden){
+      let v=Math.max(0,Math.min(maxVal,Math.round(val)));
+      if(activeIdx>=0&&items[activeIdx])items[activeIdx].classList.remove('active');
+      if(items[v])items[v].classList.add('active');
+      activeIdx=v;
+      if(updateHidden){
+        hidden.value=String(v);
+        manualInput.value=String(v);
+        dirty=true;
+      }
+    }
+
+    let manualInput=el('input');
+    manualInput.type='number';
+    manualInput.min='0';
+    manualInput.step='1';
+    manualInput.inputMode='numeric';
+    manualInput.value=String(startNum);
+    manualInput.className='qtyManualInput';
+    manualInput.hidden=true;
+    manualInput.setAttribute('aria-label','Ketik '+label);
+
+    let foot=el('div',undefined,'qtyWheelFoot');
+    let typeBtn=el('button','⌨ Ketik angka','qtyTypeBtn');
+    typeBtn.type='button';
+    typeBtn.onclick=()=>{
+      manualInput.hidden=!manualInput.hidden;
+      typeBtn.textContent=manualInput.hidden?'⌨ Ketik angka':'Tutup keyboard';
+      if(!manualInput.hidden){
+        manualInput.value=hidden.value;
+        manualInput.focus();
+        manualInput.select();
+      }
+    };
+    foot.append(typeBtn);
+
+    manualInput.oninput=()=>{
+      let raw=manualInput.value.trim();
+      if(raw===''){hidden.value='';dirty=true;return}
+      let n=Math.max(0,Math.floor(Number(raw)||0));
+      if(n>maxVal)buildOptions(n+100);
+      hidden.value=String(n);
+      scroller.scrollTop=n*ITEM_H;
+      setActive(n,false);
+      dirty=true;
+    };
+
+    buildOptions(maxVal);
+    requestAnimationFrame(()=>{
+      scroller.scrollTop=startNum*ITEM_H;
+      setActive(startNum,false);
+    });
+
+    let scrollRaf=0;
+    scroller.addEventListener('scroll',()=>{
+      if(scrollRaf)cancelAnimationFrame(scrollRaf);
+      scrollRaf=requestAnimationFrame(()=>{
+        let idx=Math.round(scroller.scrollTop/ITEM_H);
+        if(idx!==activeIdx)setActive(idx,true);
+      });
+    },{passive:true});
+
+    wrap.append(band,scroller);
+    box.append(l,wrap,foot,manualInput,hidden);
+    fields[key]=hidden;
+    return box;
+  }
+  let qtyRow=el('div',undefined,'quantityPair');
+  qtyRow.append(
+    makeQtyWheel('Jumlah karton','cartons',old.cartons??0),
+    makeQtyWheel('Jumlah pcs','pcs',old.pcs??old.actual??0)
+  );
+  line.append(qtyRow);
   field('SERIAL NUMBER / BATCH','serial','text',old.serial);
   let scanButton=el('button','📷 Scan serial','secondary');scanButton.onclick=()=>{scanTarget=fields.serial;scan('serial')};line.append(scanButton);
   (function(initVal){
     let l=el('label','TANGGAL KEDALUWARSA');
     let hidden=el('input');hidden.type='hidden';hidden.dataset.field='expiry';hidden.value=initVal||'';
     let wrap=el('div',undefined,'expWheel');
-    let selD=el('select'),selM=el('select'),selY=el('select');
-    selD.setAttribute('aria-label','Tanggal kedaluwarsa');
-    selM.setAttribute('aria-label','Bulan kedaluwarsa');
-    selY.setAttribute('aria-label','Tahun kedaluwarsa');
     const MONTHS=['Jan','Feb','Mar','Apr','Mei','Jun','Jul','Agu','Sep','Okt','Nov','Des'];
+    const ITEM_H=44;
     let curY=new Date().getFullYear(),years=[];
     for(let y=curY-1;y<=curY+10;y++)years.push(y);
     let m=String(initVal||'').match(/^(\d{4})-(\d{2})-(\d{2})$/);
     let pY=m?Number(m[1]):'',pM=m?Number(m[2]):'',pD=m?Number(m[3]):'';
     if(pY&&!years.includes(pY)){years.push(pY);years.sort((a,b)=>a-b)}
-    let optM0=el('option','Bln');optM0.value='';selM.append(optM0);
-    MONTHS.forEach((name,idx)=>{let num=String(idx+1).padStart(2,'0');let o=el('option',num+' '+name);o.value=num;selM.append(o)});
-    let optY0=el('option','Thn');optY0.value='';selY.append(optY0);
-    years.forEach(y=>{let o=el('option',String(y));o.value=String(y);selY.append(o)});
-    function fillDays(keepDay){
-      let y=Number(selY.value)||curY,mo=Number(selM.value)||1;
-      let maxD=new Date(y,mo,0).getDate();
-      let target=keepDay?Math.min(Number(keepDay),maxD):'';
-      selD.replaceChildren();
-      let o0=el('option','Tgl');o0.value='';selD.append(o0);
-      for(let d=1;d<=maxD;d++){let o=el('option',String(d).padStart(2,'0'));o.value=String(d).padStart(2,'0');selD.append(o)}
-      if(target)selD.value=String(target).padStart(2,'0');
+
+    function makeDrumWheel(ariaLabel,onSelect){
+      let col=el('div',undefined,'qtyWheelWrap');
+      let band=el('div',undefined,'qtyWheelBand');
+      let scroller=el('div',undefined,'qtyWheelList');
+      scroller.setAttribute('role','listbox');
+      scroller.setAttribute('aria-label',ariaLabel);
+      let opts=[],items=[],activeIdx=-1,raf=0;
+
+      function setActive(idx,fire){
+        let i=Math.max(0,Math.min(items.length-1,Math.round(idx)));
+        if(activeIdx>=0&&items[activeIdx])items[activeIdx].classList.remove('active');
+        if(items[i])items[i].classList.add('active');
+        activeIdx=i;
+        if(fire&&opts[i])onSelect(opts[i].value,i);
+      }
+
+      function populate(list,selectedVal){
+        opts=list;
+        items=[];
+        activeIdx=-1;
+        let frag=document.createDocumentFragment();
+        frag.append(el('div',undefined,'qtyWheelSpacer'));
+        list.forEach((o,idx)=>{
+          let it=el('div',o.label,'qtyWheelItem');
+          it.style.fontSize='17px';
+          it.onclick=()=>{scroller.scrollTo({top:idx*ITEM_H,behavior:'smooth'})};
+          items.push(it);
+          frag.append(it);
+        });
+        frag.append(el('div',undefined,'qtyWheelSpacer'));
+        scroller.replaceChildren(frag);
+        let found=list.findIndex(o=>o.value===selectedVal);
+        let targetIdx=found>=0?found:0;
+        requestAnimationFrame(()=>{
+          scroller.scrollTop=targetIdx*ITEM_H;
+          setActive(targetIdx,false);
+        });
+      }
+
+      scroller.addEventListener('scroll',()=>{
+        if(raf)cancelAnimationFrame(raf);
+        raf=requestAnimationFrame(()=>{
+          let idx=Math.round(scroller.scrollTop/ITEM_H);
+          if(idx!==activeIdx)setActive(idx,true);
+        });
+      },{passive:true});
+
+      col.append(band,scroller);
+      return {
+        el:col,
+        populate,
+        getValue:()=>(opts[activeIdx]?opts[activeIdx].value:'')
+      };
     }
-    if(pM)selM.value=String(pM).padStart(2,'0');
-    if(pY)selY.value=String(pY);
-    fillDays(pD);
+
+    let curDVal=pD?String(pD).padStart(2,'0'):'';
+    let curMVal=pM?String(pM).padStart(2,'0'):'';
+    let curYVal=pY?String(pY):'';
+
     function sync(){
-      let d=selD.value,mo=selM.value,y=selY.value;
-      hidden.value=(y&&mo&&d)?(y+'-'+mo+'-'+d):'';
+      hidden.value=(curYVal&&curMVal&&curDVal)?(curYVal+'-'+curMVal+'-'+curDVal):'';
       dirty=true;
     }
-    selM.onchange=()=>{fillDays(selD.value);sync()};
-    selY.onchange=()=>{fillDays(selD.value);sync()};
-    selD.onchange=sync;
-    wrap.append(selD,selM,selY);
+
+    let wD=makeDrumWheel('Tanggal kedaluwarsa',val=>{curDVal=val;sync()});
+    let wM=makeDrumWheel('Bulan kedaluwarsa',val=>{curMVal=val;fillDays(curDVal);sync()});
+    let wY=makeDrumWheel('Tahun kedaluwarsa',val=>{curYVal=val;fillDays(curDVal);sync()});
+
+    function fillDays(keepDay){
+      let y=Number(curYVal)||curY,mo=Number(curMVal)||1;
+      let maxD=new Date(y,mo,0).getDate();
+      let target=keepDay?String(Math.min(Number(keepDay),maxD)).padStart(2,'0'):'';
+      curDVal=target;
+      let list=[{value:'',label:'Tgl'}];
+      for(let d=1;d<=maxD;d++){let s=String(d).padStart(2,'0');list.push({value:s,label:s})}
+      wD.populate(list,target);
+    }
+
+    let mList=[{value:'',label:'Bln'}];
+    MONTHS.forEach((name,idx)=>{let num=String(idx+1).padStart(2,'0');mList.push({value:num,label:num+' '+name})});
+    let yList=[{value:'',label:'Thn'},...years.map(y=>({value:String(y),label:String(y)}))];
+
+    wM.populate(mList,curMVal);
+    wY.populate(yList,curYVal);
+    fillDays(curDVal);
+
+    wrap.append(wD.el,wM.el,wY.el);
     line.append(l,wrap,hidden);
     fields.expiry=hidden;
   })(old.expiry||'');

@@ -393,6 +393,7 @@ var wavUnlocked=false,silentWavUrl=null;
 function ensureWavUnlocked(){
   try{
     if(!wavEl){wavEl=document.createElement('audio');wavEl.setAttribute('playsinline','');wavEl.preload='auto'}
+    getWavUrl('ok');getWavUrl('err');
     if(!wavUnlocked){
       if(!silentWavUrl)silentWavUrl=buildWavUrl([[440,0,0.02,0.001,'sine']]);
       wavEl.src=silentWavUrl;
@@ -408,6 +409,7 @@ function playWavFallback(type){
       try{navigator.audioSession.type='playback'}catch(e){}
     }
     if(!wavEl){wavEl=document.createElement('audio');wavEl.setAttribute('playsinline','');wavEl.preload='auto'}
+    wavUnlocked=true;
     wavEl.pause();wavEl.currentTime=0;
     wavEl.src=getWavUrl(type);
     var p=wavEl.play();if(p&&p.catch)p.catch(function(){});
@@ -420,7 +422,7 @@ function makeAudioCtx(){
   ctx.onstatechange=function(){if(ctx.state!=='running')audioUnlocked=false};
   return ctx;
 }
-function ensureAudio(){
+function ensureAudio(skipResume){
   try{
     if(navigator.audioSession&&navigator.audioSession.type!=='playback'){
       try{navigator.audioSession.type='playback'}catch(e){}
@@ -429,7 +431,7 @@ function ensureAudio(){
     if(audioCtx&&audioCtx.state==='closed'){audioCtx=null;audioUnlocked=false}
     if(!audioCtx)audioCtx=makeAudioCtx();
     if(!audioCtx)return null;
-    if(audioCtx.state!=='running'){
+    if(!skipResume&&audioCtx.state!=='running'){
       var cur=audioCtx;
       cur.resume().catch(function(){
         if(audioCtx===cur){
@@ -457,7 +459,7 @@ function playSound(type){
       else if(type==='del')navigator.vibrate(100);
       else if(type==='err')navigator.vibrate([140,60,140]);
     }
-    var a=ensureAudio();
+    var a=ensureAudio(true);
     if(!a){playWavFallback(type);return}
     var fired=false;
     var go=function(){
@@ -487,8 +489,8 @@ function playSound(type){
     };
     if(a.state==='running'){go()}
     else{
-      var timer=setTimeout(function(){if(!fired){fired=true;playWavFallback(type)}},180);
-      a.resume().then(function(){clearTimeout(timer);if(a.state==='running')go();else if(!fired){fired=true;playWavFallback(type)}}).catch(function(){clearTimeout(timer);if(!fired){fired=true;playWavFallback(type)}});
+      var timer=setTimeout(function(){if(!fired){fired=true;playWavFallback(type)}},60);
+      var cur=a;a.resume().then(function(){clearTimeout(timer);if(cur.state==='running')go();else if(!fired){fired=true;playWavFallback(type)}}).catch(function(){clearTimeout(timer);if(audioCtx===cur){try{cur.close().catch(function(){})}catch(e){}audioCtx=makeAudioCtx();audioUnlocked=false}if(!fired){fired=true;playWavFallback(type)}});
     }
   }catch(e){playWavFallback(type)}
 }

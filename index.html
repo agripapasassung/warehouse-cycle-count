@@ -389,6 +389,19 @@ function getWavUrl(type){
   }
   return wavCache[type];
 }
+var wavUnlocked=false,silentWavUrl=null;
+function ensureWavUnlocked(){
+  try{
+    if(!wavEl){wavEl=document.createElement('audio');wavEl.setAttribute('playsinline','');wavEl.preload='auto'}
+    if(!wavUnlocked){
+      if(!silentWavUrl)silentWavUrl=buildWavUrl([[440,0,0.02,0.001,'sine']]);
+      wavEl.src=silentWavUrl;
+      var pr=wavEl.play();
+      if(pr&&pr.then){pr.then(function(){wavUnlocked=true;wavEl.pause()}).catch(function(){})}
+      else{wavUnlocked=true}
+    }
+  }catch(e){}
+}
 function playWavFallback(type){
   try{
     if(navigator.audioSession&&navigator.audioSession.type!=='playback'){
@@ -412,13 +425,17 @@ function ensureAudio(){
     if(navigator.audioSession&&navigator.audioSession.type!=='playback'){
       try{navigator.audioSession.type='playback'}catch(e){}
     }
+    ensureWavUnlocked();
     if(audioCtx&&audioCtx.state==='closed'){audioCtx=null;audioUnlocked=false}
     if(!audioCtx)audioCtx=makeAudioCtx();
     if(!audioCtx)return null;
     if(audioCtx.state!=='running'){
-      audioCtx.resume().catch(function(){
-        try{audioCtx.close().catch(function(){})}catch(e){}
-        audioCtx=makeAudioCtx();audioUnlocked=false;
+      var cur=audioCtx;
+      cur.resume().catch(function(){
+        if(audioCtx===cur){
+          try{cur.close().catch(function(){})}catch(e){}
+          audioCtx=makeAudioCtx();audioUnlocked=false;
+        }
       });
     }
     if(!audioUnlocked&&audioCtx&&audioCtx.state==='running'){

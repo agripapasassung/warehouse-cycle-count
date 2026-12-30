@@ -339,14 +339,6 @@ button.btnDelSm:hover:not(:disabled){background:rgba(239,68,68,.26);color:#FFF}
   padding:0;border-radius:12px;font-size:18px;
 }
 #resSearchInfo{margin:0 0 8px;text-align:center}
-#compareBox{
-  background:#10191F;
-  border:1.5px solid var(--border);
-  border-radius:14px;
-  padding:14px;
-  margin-top:14px;
-}
-#compareBox .item{padding:11px 0;font-size:14px}
 .resGroup{
   border:1.5px solid var(--border);
   border-radius:14px;
@@ -571,10 +563,7 @@ main section > label,
 #status,
 #planStatus,
 #resultInfo,
-#compareBox > h2,
-#compareBox > p,
 footer{text-align:center}
-#compareBox > button.secondary{display:block;width:100%;margin:10px auto 0}
 .pair label{text-align:center}
 </style>
 </head>
@@ -1550,21 +1539,7 @@ function compareRows(){
   }
   return out.sort((a,b)=>String(a[0]).localeCompare(String(b[0]),'id',{numeric:true})||a[1].localeCompare(b[1],'id',{numeric:true})||a[9].localeCompare(b[9]));
 }
-function showCompare(){
-  let box=document.getElementById('compareBox');
-  if(!box){box=el('div');box.id='compareBox';$('results').parentNode.insertBefore(box,$('results'))}
-  box.replaceChildren();
-  let all=compareRows(),bad=all.filter(r=>r[7]!=='Cocok'),btn=el('button',diffOnly?'Tampilkan semua':'Tampilkan selisih saja','secondary');
-  btn.onclick=()=>{diffOnly=!diffOnly;showCompare()};
-  box.append(el('h2','Cek otomatis (karton)'),el('p',(all.length-bad.length)+' cocok · '+bad.length+' perlu dicek','muted'),btn);
-  for(let r of diffOnly?bad:all){
-    let d=el('div',undefined,'item');d.style.color=r[7]==='Cocok'?'#34D399':'#FCA5A5';
-    d.append(el('strong',r[0]+' · '+r[1]+(r[9]?' · Exp '+r[9]:'')+' · '+r[7]),el('p','Sistem '+(r[3]===''?'—':r[3])+(p=>p?' + '+p+' pcs':'')(r[8])+' · Fisik '+(r[4]===''?'—':r[4])+' karton'+(r[5]?' + '+r[5]+' pcs':'')+(r[6]===''?'':' · Selisih '+r[6])));
-    box.append(d);
-  }
-}
 function results(){
-  showCompare();
   let list=$('results');list.replaceChildren();
   let byLoc=new Map();
   workspace.counts.sort((a,b)=>String(a.location).trim().toUpperCase().localeCompare(String(b.location).trim().toUpperCase(),'id',{numeric:true})||String(a.sku).localeCompare(String(b.sku),'id',{numeric:true}));

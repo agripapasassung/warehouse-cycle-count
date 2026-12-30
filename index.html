@@ -767,6 +767,22 @@ $('saveLocation').onclick=()=>{
     showOverlay('err','Melebihi Batas SKU',msg,0);
     return;
   }
+  let dupMap=new Map();
+  entries.forEach((r,idx)=>{
+    let skuNorm=norm(r.sku),serNorm=norm(r.serial);
+    if(!skuNorm||!serNorm)return;
+    let key=JSON.stringify([skuNorm,serNorm]);
+    if(!dupMap.has(key))dupMap.set(key,{sku:r.sku.trim().toUpperCase(),serial:r.serial.trim().toUpperCase(),rows:[]});
+    dupMap.get(key).rows.push(idx+1);
+  });
+  let dups=[...dupMap.values()].filter(d=>d.rows.length>1);
+  if(dups.length){
+    let details=dups.map(d=>'• Baris '+d.rows.join(' & ')+' — SKU: '+d.sku+' · Serial: '+d.serial);
+    let msg='Serial ganda ditemukan pada SKU yang sama:\n'+details.join('\n')+'\n\nGabungkan jumlah ke 1 baris atau bedakan nomor serialnya.';
+    status(msg.replace(/\n+/g,' '));
+    showOverlay('err','Serial Ganda di Palet '+selected,msg,0);
+    return;
+  }
   let loc=selected;
   $('saveLocation').disabled=true;
   status('Menyimpan…');

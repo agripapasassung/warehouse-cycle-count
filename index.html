@@ -352,17 +352,76 @@ function showSaveBanner(msg,variant='ok'){
   saveBannerTimer=setTimeout(()=>b.classList.remove('show'),8000);
   b.scrollIntoView({behavior:'smooth',block:'center'});
 }
-var audioCtx=null,audioUnlocked=false;
+var audioCtx=null,audioUnlocked=false,wavCache={},wavEl=null;
+function buildWavUrl(tones){
+  var sr=22050,maxEnd=0;
+  for(var i=0;i<tones.length;i++){var end=tones[i][1]+tones[i][2];if(end>maxEnd)maxEnd=end}
+  var n=Math.ceil(sr*(maxEnd+0.03)),buf=new ArrayBuffer(44+n*2),v=new DataView(buf);
+  function ws(o,s){for(var j=0;j<s.length;j++)v.setUint8(o+j,s.charCodeAt(j))}
+  ws(0,'RIFF');v.setUint32(4,36+n*2,true);ws(8,'WAVE');ws(12,'fmt ');
+  v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);
+  v.setUint32(24,sr,true);v.setUint32(28,sr*2,true);v.setUint16(32,2,true);v.setUint16(34,16,true);
+  ws(36,'data');v.setUint32(40,n*2,true);
+  for(var s=0;s<n;s++){
+    var t=s/sr,val=0;
+    for(var k=0;k<tones.length;k++){
+      var f=tones[k][0],st=tones[k][1],du=tones[k][2],vl=tones[k][3],wv=tones[k][4];
+      if(t>=st&&t<=st+du){
+        var dt=t-st,env=Math.min(1,dt/0.015)*Math.min(1,(du-dt)/0.04);
+        var ph=(f*dt)%1,sm=0;
+        if(wv==='triangle')sm=ph<0.5?4*ph-1:3-4*ph;
+        else if(wv==='square')sm=ph<0.5?1:-1;
+        else sm=Math.sin(2*Math.PI*ph);
+        val+=sm*vl*env;
+      }
+    }
+    if(val>1)val=1;else if(val<-1)val=-1;
+    v.setInt16(44+s*2,Math.round(val*32767),true);
+  }
+  return URL.createObjectURL(new Blob([buf],{type:'audio/wav'}));
+}
+function getWavUrl(type){
+  if(!wavCache[type]){
+    var spec=type==='del'?[[520,0,0.14,0.85,'triangle'],[340,0.13,0.22,0.85,'triangle']]:
+             type==='err'?[[280,0,0.16,0.65,'square'],[210,0.18,0.24,0.65,'square']]:
+             [[880,0,0.14,0.90,'triangle'],[1318.5,0.13,0.28,0.95,'triangle']];
+    wavCache[type]=buildWavUrl(spec);
+  }
+  return wavCache[type];
+}
+function playWavFallback(type){
+  try{
+    if(navigator.audioSession&&navigator.audioSession.type!=='playback'){
+      try{navigator.audioSession.type='playback'}catch(e){}
+    }
+    if(!wavEl){wavEl=document.createElement('audio');wavEl.setAttribute('playsinline','');wavEl.preload='auto'}
+    wavEl.pause();wavEl.currentTime=0;
+    wavEl.src=getWavUrl(type);
+    var p=wavEl.play();if(p&&p.catch)p.catch(function(){});
+  }catch(e){}
+}
+function makeAudioCtx(){
+  var AC=window.AudioContext||window.webkitAudioContext;
+  if(!AC)return null;
+  var ctx=new AC();
+  ctx.onstatechange=function(){if(ctx.state!=='running')audioUnlocked=false};
+  return ctx;
+}
 function ensureAudio(){
   try{
     if(navigator.audioSession&&navigator.audioSession.type!=='playback'){
       try{navigator.audioSession.type='playback'}catch(e){}
     }
-    var AC=window.AudioContext||window.webkitAudioContext;
-    if(!AC)return null;
-    if(!audioCtx)audioCtx=new AC();
-    if(audioCtx.state==='suspended')audioCtx.resume().catch(function(){});
-    if(!audioUnlocked&&audioCtx.state==='running'){
+    if(audioCtx&&audioCtx.state==='closed'){audioCtx=null;audioUnlocked=false}
+    if(!audioCtx)audioCtx=makeAudioCtx();
+    if(!audioCtx)return null;
+    if(audioCtx.state!=='running'){
+      audioCtx.resume().catch(function(){
+        try{audioCtx.close().catch(function(){})}catch(e){}
+        audioCtx=makeAudioCtx();audioUnlocked=false;
+      });
+    }
+    if(!audioUnlocked&&audioCtx&&audioCtx.state==='running'){
       var buf=audioCtx.createBuffer(1,1,22050);
       var s=audioCtx.createBufferSource();s.buffer=buf;s.connect(audioCtx.destination);
       s.start(0);audioUnlocked=true;
@@ -372,6 +431,8 @@ function ensureAudio(){
 }
 document.addEventListener('touchstart',ensureAudio,{passive:true});
 document.addEventListener('click',ensureAudio,{passive:true});
+document.addEventListener('visibilitychange',function(){if(!document.hidden){audioUnlocked=false;ensureAudio()}});
+window.addEventListener('pageshow',function(){audioUnlocked=false;ensureAudio()});
 function playSound(type){
   try{
     if(navigator.vibrate){
@@ -379,31 +440,40 @@ function playSound(type){
       else if(type==='del')navigator.vibrate(100);
       else if(type==='err')navigator.vibrate([140,60,140]);
     }
-    var a=ensureAudio();if(!a)return;
+    var a=ensureAudio();
+    if(!a){playWavFallback(type);return}
+    var fired=false;
     var go=function(){
-      var now=a.currentTime;
-      function tone(freq,start,dur,vol,wave){
-        var o=a.createOscillator(),g=a.createGain();
-        o.type=wave||'sine';o.frequency.setValueAtTime(freq,now+start);
-        g.gain.setValueAtTime(0.001,now+start);
-        g.gain.exponentialRampToValueAtTime(vol||0.22,now+start+0.015);
-        g.gain.exponentialRampToValueAtTime(0.001,now+start+dur);
-        o.connect(g);g.connect(a.destination);
-        o.start(now+start);o.stop(now+start+dur+0.03);
-      }
-      if(type==='ok'){
-        tone(880,0,0.12,0.26,'sine');
-        tone(1318.5,0.12,0.22,0.28,'sine');
-      }else if(type==='del'){
-        tone(520,0,0.13,0.22,'triangle');
-        tone(340,0.12,0.18,0.22,'triangle');
-      }else if(type==='err'){
-        tone(280,0,0.14,0.22,'square');
-        tone(210,0.18,0.20,0.22,'square');
-      }
+      if(fired)return;fired=true;
+      try{
+        var now=a.currentTime;
+        function tone(freq,start,dur,vol,wave){
+          var o=a.createOscillator(),g=a.createGain();
+          o.type=wave||'triangle';o.frequency.setValueAtTime(freq,now+start);
+          g.gain.setValueAtTime(0.001,now+start);
+          g.gain.exponentialRampToValueAtTime(vol||0.85,now+start+0.015);
+          g.gain.exponentialRampToValueAtTime(0.001,now+start+dur);
+          o.connect(g);g.connect(a.destination);
+          o.start(now+start);o.stop(now+start+dur+0.03);
+        }
+        if(type==='ok'){
+          tone(880,0,0.14,0.90,'triangle');
+          tone(1318.5,0.13,0.28,0.95,'triangle');
+        }else if(type==='del'){
+          tone(520,0,0.14,0.85,'triangle');
+          tone(340,0.13,0.22,0.85,'triangle');
+        }else if(type==='err'){
+          tone(280,0,0.16,0.65,'square');
+          tone(210,0.18,0.24,0.65,'square');
+        }
+      }catch(e){playWavFallback(type)}
     };
-    if(a.state==='suspended'){a.resume().then(go).catch(function(){});}else{go();}
-  }catch(e){}
+    if(a.state==='running'){go()}
+    else{
+      var timer=setTimeout(function(){if(!fired){fired=true;playWavFallback(type)}},180);
+      a.resume().then(function(){clearTimeout(timer);if(a.state==='running')go();else if(!fired){fired=true;playWavFallback(type)}}).catch(function(){clearTimeout(timer);if(!fired){fired=true;playWavFallback(type)}});
+    }
+  }catch(e){playWavFallback(type)}
 }
 var overlayTimer=null;
 function showOverlay(mode,title,sub,autoCloseMs){
@@ -426,7 +496,7 @@ function showOverlay(mode,title,sub,autoCloseMs){
   ti.textContent=title||'';
   su.textContent=sub||'';
   ov.hidden=false;
-  if(mode==='ok'||mode==='del'||mode==='err')playSound(mode);
+  if(mode==='ok'||mode==='del'||mode==='err')playSound(mode==='del'?'ok':mode);
   if(autoCloseMs>0){
     overlayTimer=setTimeout(hideOverlay,autoCloseMs);
   }
@@ -933,7 +1003,7 @@ async function readBarcode(file){
 var liveStream=null,liveRunning=false,liveRaf=0,liveMode='',liveTorchOn=false,liveDetector=null,liveCanvas=null,liveCtx=null,liveLastCheck=0;
 function beepOk(){playSound('ok')}
 function applyScanned(code,mode){code=String(code||'').trim();if(!code)return;beepOk();if(mode==='search'){if($('resSearch')){$('resSearch').value=code.toUpperCase();results();$('resSearchWrap').scrollIntoView({behavior:'smooth',block:'center'});status('Mencari hasil: '+code)}}else if(mode==='location'){showLocation(code)}else if(mode==='serial'){if(scanTarget&&scanTarget.isConnected){scanTarget.value=code.toUpperCase();dirty=true;scanTarget.focus();status('Serial terbaca: '+code)}}else{let input=[...$('skuList').querySelectorAll('input[data-sku]')].find(x=>x.dataset.sku===norm(code));if(input){input.scrollIntoView({block:'center'});input.focus();status('SKU '+code+' ditemukan.')}else{playSound('err');status('SKU '+code+' tidak ada di lokasi ini.')}}}
-function stopLive(){liveRunning=false;if(liveRaf){cancelAnimationFrame(liveRaf);liveRaf=0}if(liveStream){try{liveStream.getTracks().forEach(t=>t.stop())}catch(e){}liveStream=null}liveTorchOn=false;var v=$('liveVideo');if(v)v.srcObject=null;var m=$('liveModal');if(m)m.hidden=true;var tb=$('liveTorch');if(tb){tb.hidden=true;tb.textContent='Senter'}}
+function stopLive(){liveRunning=false;if(liveRaf){cancelAnimationFrame(liveRaf);liveRaf=0}if(liveStream){try{liveStream.getTracks().forEach(t=>t.stop())}catch(e){}liveStream=null}liveTorchOn=false;var v=$('liveVideo');if(v)v.srcObject=null;var m=$('liveModal');if(m)m.hidden=true;var tb=$('liveTorch');if(tb){tb.hidden=true;tb.textContent='Senter'}setTimeout(ensureAudio,120)}
 function fallbackPhoto(mode){stopLive();scanMode=mode;let input=$('camera');input.value='';input.click()}
 async function detectFrame(){if(!liveRunning)return;var now=Date.now();if(now-liveLastCheck>=140){liveLastCheck=now;var v=$('liveVideo');if(v&&v.readyState>=2&&v.videoWidth>0){var code='';try{if(liveDetector){var res=await liveDetector.detect(v);if(res&&res.length&&res[0].rawValue)code=res[0].rawValue}if(!code){if(!liveCanvas){liveCanvas=document.createElement('canvas');liveCtx=liveCanvas.getContext('2d',{willReadFrequently:true})}var scale=Math.min(1,720/Math.max(v.videoWidth,v.videoHeight));var w=Math.max(1,Math.round(v.videoWidth*scale)),h=Math.max(1,Math.round(v.videoHeight*scale));liveCanvas.width=w;liveCanvas.height=h;liveCtx.drawImage(v,0,0,w,h);var img=liveCtx.getImageData(0,0,w,h);if(window.jsQR){var q=window.jsQR(img.data,w,h);if(q&&q.data)code=q.data}if(!code&&typeof decode39Pixels==='function'){code=decode39Pixels(img.data,w,h)||''}}}catch(e){}if(code&&liveRunning){var mode=liveMode;stopLive();applyScanned(code,mode);return}}}liveRaf=requestAnimationFrame(detectFrame)}
 async function startLive(mode){if(!navigator.mediaDevices||!navigator.mediaDevices.getUserMedia){status('Kamera live tidak didukung, memakai mode foto.');fallbackPhoto(mode);return}liveMode=mode;scanMode=mode;$('liveModal').hidden=false;$('liveMsg').textContent='Membuka kamera…';try{liveStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:'environment'},width:{ideal:1280},height:{ideal:720}},audio:false});var v=$('liveVideo');v.srcObject=liveStream;await v.play();var track=liveStream.getVideoTracks()[0];if(track&&track.getCapabilities){var caps=track.getCapabilities();if(caps&&caps.torch){$('liveTorch').hidden=false}}if('BarcodeDetector'in window){try{liveDetector=new BarcodeDetector()}catch(e){liveDetector=null}}if(!window.jsQR){loadQR().catch(function(){})}liveRunning=true;liveLastCheck=0;$('liveMsg').textContent='Arahkan kamera ke barcode / QR ('+(mode==='location'?'Palet':mode==='serial'?'Serial':mode==='search'?'Cari Hasil':'SKU')+')…';detectFrame()}catch(e){var msg='Kamera live gagal: '+(e&&e.name?e.name:'Error')+(e&&e.message?' - '+e.message:'');$('liveMsg').textContent=msg+'. Ketuk Foto Manual di bawah.';playSound('err');status(msg)}}

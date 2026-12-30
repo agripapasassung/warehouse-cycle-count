@@ -370,6 +370,7 @@ input[data-field="expiry"]{
 }
 input[data-field="expiry"]::-webkit-calendar-picker-indicator{width:24px;height:24px;cursor:pointer;filter:invert(1)}
 .expWheel{display:grid;grid-template-columns:1fr 1.6fr 1.1fr;gap:8px;width:100%}
+.locWheel{display:grid;grid-template-columns:1fr 1.5fr;gap:8px;width:100%;margin-top:4px}
 .expWheel select{
   width:100%;min-height:56px;padding:10px 6px;font-size:18px;font-weight:700;
   text-align:center;text-align-last:center;
@@ -601,6 +602,8 @@ footer{text-align:center}
   <h2>Scan palet</h2>
   <div class="tools"><button id="scanLocation">📷 Scan barcode palet</button></div>
   <label>Atau ketik barcode palet</label><input id="location" placeholder="Contoh A-01.1">
+  <label for="locWheelZone">Atau gulir ruangan (A–G) &amp; kode palet</label>
+  <div id="locWheel" class="locWheel"></div>
   <div class="tools"><button id="find" class="secondary">Tampilkan palet</button></div>
   <p id="status" role="status" class="muted"></p>
   <div id="locationPanel" hidden>
@@ -723,6 +726,87 @@ function attachPicker(input,entries,getValue,getLabel){
   document.addEventListener('click',e=>{if(!wrap.contains(e.target))menu.hidden=true});
 }
 attachPicker($('location'),PALLET_LOCATIONS,x=>x,x=>x);
+(function initLocWheel(){
+  let host=$('locWheel');
+  if(!host)return;
+  const ITEM_H=44;
+  let grouped=new Map();
+  for(let loc of PALLET_LOCATIONS){
+    let z=loc.charAt(0).toUpperCase();
+    if(!grouped.has(z))grouped.set(z,[]);
+    grouped.get(z).push(loc);
+  }
+  let zones=[...grouped.keys()].sort();
+  if(!zones.length)return;
+
+  function makeWheelCol(ariaLabel,onSelect,idAttr){
+    let col=el('div',undefined,'qtyWheelWrap');
+    let band=el('div',undefined,'qtyWheelBand');
+    let scroller=el('div',undefined,'qtyWheelList');
+    if(idAttr)scroller.id=idAttr;
+    scroller.setAttribute('role','listbox');
+    scroller.setAttribute('aria-label',ariaLabel);
+    let opts=[],items=[],activeIdx=-1,raf=0;
+    function setActive(idx,fire){
+      let i=Math.max(0,Math.min(items.length-1,Math.round(idx)));
+      if(activeIdx>=0&&items[activeIdx])items[activeIdx].classList.remove('active');
+      if(items[i])items[i].classList.add('active');
+      activeIdx=i;
+      if(fire&&opts[i])onSelect(opts[i].value,i);
+    }
+    function populate(list,selectedVal){
+      opts=list;items=[];activeIdx=-1;
+      let frag=document.createDocumentFragment();
+      frag.append(el('div',undefined,'qtyWheelSpacer'));
+      list.forEach((o,idx)=>{
+        let it=el('div',o.label,'qtyWheelItem');
+        it.style.fontSize='17px';
+        it.onclick=()=>{scroller.scrollTo({top:idx*ITEM_H,behavior:'smooth'})};
+        items.push(it);
+        frag.append(it);
+      });
+      frag.append(el('div',undefined,'qtyWheelSpacer'));
+      scroller.replaceChildren(frag);
+      let found=list.findIndex(o=>o.value===selectedVal);
+      let targetIdx=found>=0?found:0;
+      requestAnimationFrame(()=>{
+        scroller.scrollTop=targetIdx*ITEM_H;
+        setActive(targetIdx,false);
+      });
+    }
+    scroller.addEventListener('scroll',()=>{
+      if(raf)cancelAnimationFrame(raf);
+      raf=requestAnimationFrame(()=>{
+        let idx=Math.round(scroller.scrollTop/ITEM_H);
+        if(idx!==activeIdx)setActive(idx,true);
+      });
+    },{passive:true});
+    col.append(band,scroller);
+    return {el:col,populate,getValue:()=>(opts[activeIdx]?opts[activeIdx].value:'')};
+  }
+
+  let curZone=zones[0];
+  let wCode=makeWheelCol('Pilih kode palet',val=>{
+    if(val)$('location').value=val;
+  },'locWheelCode');
+
+  function fillCodes(z,prefer){
+    let list=(grouped.get(z)||[]).map(loc=>({value:loc,label:loc}));
+    let target=(prefer&&list.some(o=>o.value===prefer))?prefer:(list[0]?list[0].value:'');
+    wCode.populate(list,target);
+    return target;
+  }
+
+  let wZone=makeWheelCol('Pilih ruangan A sampai G',val=>{
+    curZone=val;
+    let firstLoc=fillCodes(val,'');
+    if(firstLoc)$('location').value=firstLoc;
+  },'locWheelZone');
+
+  wZone.populate(zones.map(z=>({value:z,label:'Storage '+z})),curZone);
+  fillCodes(curZone,'');
+  host.append(wZone.el,wCode.el);
+})();
 
 const delta=(a,b)=>Math.round((Number(a)-Number(b))*1e8)/1e8;
 function el(tag,text,cls){let x=document.createElement(tag);if(text!==undefined)x.textContent=text;if(cls)x.className=cls;return x}
